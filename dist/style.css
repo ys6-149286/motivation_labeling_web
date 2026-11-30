@@ -1,0 +1,200 @@
+:root {
+  color-scheme: light;
+  font-family: "Avenir Next", Avenir, system-ui, sans-serif;
+  color: #172743;
+  background: #f8f9fc;
+  --line: #dce5f0;
+  --blue: #214ca1;
+  --orange: #aa5008;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; }
+
+header {
+  padding: clamp(24px, 5vh, 54px) 20px 24px;
+  text-align: center;
+}
+
+h1 {
+  margin: 0;
+  color: var(--orange);
+  font-size: clamp(1.9rem, 4vw, 3.1rem);
+  letter-spacing: -.055em;
+}
+
+main {
+  width: min(100% - 40px, 1090px);
+  margin: 0 auto 48px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(72px, .36fr) minmax(0, 1.12fr);
+  align-items: center;
+  gap: clamp(16px, 3.4vw, 48px);
+}
+
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+h2, h3 { margin: 0; }
+h2 { font-size: 1.05rem; }
+h3 { font-size: .85rem; color: #495c79; text-align: right; }
+
+output {
+  color: #495c79;
+  font-size: .9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+video {
+  display: block;
+  width: 100%;
+  height: clamp(360px, 62vh, 660px);
+  background: #121a29;
+  border-radius: 22px;
+  object-fit: contain;
+  box-shadow: 0 10px 30px #17274318;
+}
+
+nav { display: flex; gap: 10px; margin-top: 12px; }
+
+button {
+  flex: 1;
+  padding: 10px 8px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  color: var(--blue);
+  font: inherit;
+  font-size: .86rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+#next { background: var(--blue); color: white; border-color: var(--blue); }
+button:hover { box-shadow: 0 3px 12px #17274326; }
+button:focus-visible { outline: 3px solid #a44d0a; outline-offset: 3px; }
+
+.forward {
+  display: grid;
+  gap: 10px;
+  text-align: center;
+  color: var(--blue);
+  font-size: .9rem;
+  font-weight: 700;
+}
+
+.forward span {
+  position: relative;
+  border-top: 2px dashed #7a8ca8;
+  margin-right: 6px;
+}
+
+.forward span::after {
+  content: "";
+  position: absolute;
+  right: -6px;
+  top: -6px;
+  border-left: 9px solid #7a8ca8;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+}
+
+.chat {
+  padding: clamp(14px, 2.2vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background: white;
+  box-shadow: 0 10px 32px #1727430d;
+}
+
+figure {
+  margin: 0 0 23px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #19253a;
+  color: #f0f4fc;
+}
+
+figure img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: contain;
+}
+
+figcaption { padding: 8px 13px; font-size: .8rem; }
+
+ul {
+  display: grid;
+  justify-items: end;
+  gap: 9px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  width: fit-content;
+  max-width: 100%;
+  padding: 10px 15px;
+  border-radius: 17px 17px 5px 17px;
+  background: #edf4ff;
+  color: #193f8a;
+  overflow-wrap: anywhere;
+  animation: appear .24s ease-out both;
+}
+
+li:nth-child(2) { animation-delay: .05s; }
+li:nth-child(3) { animation-delay: .1s; }
+
+@keyframes appear {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 690px) {
+  main { max-width: 460px; grid-template-columns: minmax(0, 1fr); }
+  video { height: min(60vh, 530px); min-height: 260px; }
+  .forward { display: none; }
+  .conversation { margin-top: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  li { animation: none; }
+}
+
+.timeline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  color: #495c79;
+  font-size: .85rem;
+}
+
+.timeline input { flex: 1; min-width: 0; accent-color: var(--blue); }
+.timeline span { min-width: 3ch; font-variant-numeric: tabular-nums; }
+
+.clip-search { margin-bottom: 12px; }
+.clip-search label { font-size: .85rem; color: #495c79; }
+.search-row { display: flex; gap: 8px; margin-top: 4px; }
+.search-row input {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 12px;
+  font: inherit;
+}
+.search-row button { flex: 0 0 58px; }
+#search-status { margin: 6px 0 0; font-size: .85rem; color: #495c79; }
+#search-status:empty { display: none; }
+button:disabled { opacity: .55; cursor: default; box-shadow: none; }
+figure img[hidden] { display: none; }

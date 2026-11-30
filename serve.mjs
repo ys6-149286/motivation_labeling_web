@@ -1,0 +1,138 @@
+import { execFile } from "node:child_process";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs, promisify } from "node:util";
+import { createReadStream } from "node:fs";
+import { lstat, readdir, stat } from "node:fs/promises";
+import { createServer } from "node:http";
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    "video-dir": { type: "string" },
+    help: { type: "boolean", short: "h" },
+  },
+});
+
+const usage = "Usage: node serve.mjs [port] [--video-dir /path/to/videos]";
+if (values.help) {
+  console.log(usage);
+  process.exit(0);
+}
+
+const port = Number(positionals[0] ?? 8765);
+if (positionals.length > 1 || !Number.isInteger(port) || port < 0 || port > 65535) {
+  console.error(usage);
+  process.exit(1);
+}
+
+const sfvDirectory = resolve(values["video-dir"] ?? process.env.SFV_DIRECTORY ?? join(homedir(), "Downloads", "SFV"));
+try {
+  await readdir(sfvDirectory);
+} catch (error) {
+  console.error(`Cannot read video folder: ${sfvDirectory} (${error.code})`);
+  process.exit(1);
+}
+const run = promisify(execFile);
+const filenamePattern = /^\d+\.mp4$/;
+
+const contentTypes = {
+  html: "text/html; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  jpg: "image/jpeg",
+  mp4: "video/mp4",
+};
+
+createServer(async (request, response) => {
+  const path = request.url === "/" ? "/index.html" : request.url;
+  if (path === "/clips.json" && request.method === "GET") {
+    try {
+      const entries = await readdir(sfvDirectory, { withFileTypes: true });
+      const filenames = entries.filter((entry) => entry.isFile() && filenamePattern.test(entry.name))
+        .map((entry) => entry.name)
+        .sort((a, b) => a.localeCompare(b, "en", { numeric: true }) || a.localeCompare(b));
+      response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+        .end(JSON.stringify(filenames));
+    } catch {
+      response.writeHead(503).end();
+    }
+    return;
+  }
+
+  const cover = /^\/covers\/(\d+\.mp4)$/.exec(path);
+  if (cover && request.method === "GET") {
+    try {
+      const file = join(sfvDirectory, cover[1]);
+      if (!(await lstat(file)).isFile()) {
+        response.writeHead(404).end();
+        return;
+      }
+
+      const { stdout } = await run("ffmpeg", [
+        "-nostdin", "-v", "error", "-i", file,
+        "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=-2:min(720\\,ih)",
+        "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1",
+      ], { encoding: "buffer", timeout: 15000 });
+      if (!stdout.length) {
+        response.writeHead(404).end();
+        return;
+      }
+      response.writeHead(200, { "Content-Type": "image/jpeg" }).end(stdout);
+    } catch {
+      response.writeHead(404).end();
+    }
+    return;
+  }
+
+  const source = /^\/sfv\/(\d+\.mp4)$/.exec(path);
+  const match = /^\/(?:media\/)?[\w-]+\.(html|css|js|jpg|mp4)$/.exec(path);
+  if ((!match && !source) || !["GET", "HEAD"].includes(request.method)) {
+    response.writeHead(404).end();
+    return;
+  }
+
+  const file = source ? join(sfvDirectory, source[1]) : new URL(`./dist${path}`, import.meta.url);
+  const info = await (source ? lstat(file) : stat(file)).catch(() => null);
+  if (!info?.isFile()) {
+    response.writeHead(404).end();
+    return;
+  }
+
+  const headers = {
+    "Accept-Ranges": "bytes",
+    "Content-Type": contentTypes[source ? "mp4" : match[1]],
+    "Content-Length": info.size,
+  };
+  let start = 0;
+  let end = info.size - 1;
+  const { range } = request.headers;
+  if (range) {
+    const parts = /^bytes=(\d*)-(\d*)$/.exec(range);
+    if (parts && (parts[1] || parts[2])) {
+      start = parts[1] ? Number(parts[1]) : Math.max(0, info.size - Number(parts[2]));
+      end = parts[1] && parts[2] ? Math.min(end, Number(parts[2])) : end;
+    }
+
+    if (!parts || (!parts[1] && !parts[2]) || start > end) {
+      response.writeHead(416, { "Content-Range": `bytes */${info.size}` }).end();
+      return;
+    }
+
+    headers["Content-Range"] = `bytes ${start}-${end}/${info.size}`;
+    headers["Content-Length"] = end - start + 1;
+  }
+
+  response.writeHead(range ? 206 : 200, headers);
+  if (request.method === "HEAD") {
+    response.end();
+    return;
+  }
+
+  const stream = createReadStream(file, { start, end });
+  stream.on("error", () => response.destroy());
+  response.on("close", () => stream.destroy());
+  stream.pipe(response);
+}).listen(port, "127.0.0.1", function () {
+  console.log(`http://127.0.0.1:${this.address().port}/`);
+});
