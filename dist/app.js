@@ -1,6 +1,48 @@
 const player = document.querySelector("#player");
-const cover = document.querySelector("#cover");
-const caption = document.querySelector("#caption");
+const preview = document.querySelector("#preview");
+const replay = document.querySelector("#replay");
+const replayPlayer = replay.querySelector("video");
+const sessionThreads = new Map();
+
+function clipCard(filename) {
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "clip-card";
+  card.setAttribute("aria-label", "Replay " + filename);
+  const image = document.createElement("img");
+  image.className = "chat-cover";
+  image.alt = "";
+  image.loading = "lazy";
+  image.src = posterUrl(filename);
+  image.onerror = () => { image.hidden = true; };
+  const label = document.createElement("span");
+  label.className = "clip-caption";
+  label.textContent = "▶ " + filename;
+  card.append(image, label);
+  card.onclick = () => {
+    player.pause();
+    document.querySelector("#replay-title").textContent = filename;
+    replayPlayer.src = videoUrl(filename);
+    replay.showModal();
+    replayPlayer.play().catch(() => {});
+  };
+  return card;
+}
+
+document.querySelector("#close-replay").onclick = () => replay.close();
+replay.onclose = () => {
+  replayPlayer.pause();
+  replayPlayer.removeAttribute("src");
+  replayPlayer.load();
+};
+
+function posterUrl(filename) {
+  return usingSfv ? `/covers/${filename}` : `media/${filename.replace(/\.mp4$/, ".jpg")}`;
+}
+
+function videoUrl(filename) {
+  return usingSfv ? `/sfv/${filename}` : `media/${filename}`;
+}
 const position = document.querySelector("#position");
 const suggestions = document.querySelector("#suggestions");
 const previous = document.querySelector("#previous");
@@ -48,26 +90,18 @@ let usingSfv = false;
 function showClip(index, play = false) {
   if (pending) return;
   currentIndex = index;
-  historyList.replaceChildren();
   draft.value = "";
   feedback.textContent = "";
   if (!usingSfv) feedback.textContent = "Start the local server to record messages.";
   const filename = filenames[index];
   const messages = suggestionsByFilename.get(filename) ?? defaultSuggestions;
-  const poster = usingSfv
-    ? `/covers/${filename}`
-    : `media/${filename.replace(/\.mp4$/, ".jpg")}`;
-
   player.pause();
-  player.poster = poster;
-  player.src = usingSfv ? `/sfv/${filename}` : `media/${filename}`;
+  player.poster = posterUrl(filename);
+  player.src = videoUrl(filename);
   timeline.disabled = true;
   timeline.max = 0;
   syncTimeline();
-  cover.hidden = false;
-  cover.src = poster;
-  cover.alt = `Still image from ${filename}`;
-  caption.textContent = filename;
+  updatePreview(filename);
   const videoId = filename.slice(0, -4);
   filenameInput.value = videoId;
   position.textContent = `ID ${videoId}`;
@@ -93,7 +127,7 @@ function showClip(index, play = false) {
 
 previous.addEventListener("click", () => showClip(currentIndex - 1, true));
 next.addEventListener("click", () => showClip(currentIndex + 1, true));
-cover.addEventListener("error", () => { cover.hidden = true; });
+
 
 search.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -154,8 +188,32 @@ const thread = document.querySelector("#thread");
 let pending = JSON.parse(sessionStorage.getItem("pendingMessage") || "null");
 let userId = pending?.user_id ?? sessionStorage.getItem("participant") ?? crypto.randomUUID();
 
+function appendEvent(event, previousEvent) {
+  if (event.filename !== previousEvent?.filename) historyList.append(clipCard(event.filename));
+  const bubble = document.createElement("p");
+  bubble.className = "bubble";
+  bubble.textContent = event.motivation;
+  const receipt = document.createElement("p");
+  receipt.className = "receipt";
+  receipt.textContent = "Sent ✓";
+  historyList.append(bubble, receipt);
+}
+
+function updatePreview(filename) {
+  const latest = sessionThreads.get(userId)?.at(-1);
+  preview.replaceChildren();
+  if (latest?.filename !== filename) preview.append(clipCard(filename));
+  thread.scrollTop = thread.scrollHeight;
+}
+
 function setParticipant(value) {
   userId = value;
+  if (!sessionThreads.has(value)) {
+    sessionThreads.set(value, JSON.parse(sessionStorage.getItem("chat:" + value) || "[]"));
+  }
+  historyList.replaceChildren();
+  const events = sessionThreads.get(value);
+  events.forEach((event, index) => appendEvent(event, events[index - 1]));
   sessionStorage.setItem("participant", value);
   const label = value.length > 18 ? value.slice(0, 8) + "…" : value;
   participant.textContent = "ID · " + label + "  ⌄";
@@ -217,14 +275,18 @@ async function deliver() {
     return;
   }
 
-  const bubble = document.createElement("p");
-  bubble.className = "bubble";
-  bubble.textContent = pending.motivation;
-  const receipt = document.createElement("p");
-  receipt.className = "receipt";
-  receipt.textContent = "Sent ✓";
-  historyList.append(bubble, receipt);
-  thread.scrollTop = thread.scrollHeight;
+  const events = sessionThreads.get(userId);
+  if (!events.some(event => event.event_id === pending.event_id)) {
+    const event = { event_id: pending.event_id, filename: pending.video_id + ".mp4", motivation: pending.motivation };
+    appendEvent(event, events.at(-1));
+    events.push(event);
+    try {
+      sessionStorage.setItem("chat:" + userId, JSON.stringify(events));
+    } catch {
+      // The current page keeps its history if browser storage is full.
+    }
+  }
+  updatePreview(filenames[currentIndex]);
   if (pending.source === "typed") draft.value = "";
   sessionStorage.removeItem("pendingMessage");
   pending = null;

@@ -20,7 +20,7 @@ Use the local Node server for collection. The public GitHub Pages preview has no
 
 The ID in the header defaults to a random UUID kept in the current tab across reloads. Click it to enter an assigned ID or generate a new one, then select Apply. Switch IDs between participants sharing a computer. Use the same assigned ID if a participant continues on another computer. Use consistent filenames for the same videos across devices.
 
-Click a suggestion to send it immediately, or enter a message and press Send or Enter. Shift+Enter adds a line break. If a save fails, keep the tab open, restore the server with the same database and folder, and click Retry. The original event ID prevents duplicate writes. The visible conversation resets on video or participant change.
+Click a suggestion to send it immediately, or enter a message and press Send or Enter. Shift+Enter adds a line break. If a save fails, keep the tab open, restore the server with the same database and folder, and click Retry. The original event ID prevents duplicate writes. Scroll up to revisit sent messages and their video covers. Select a cover to replay in a separate player. Each participant has a separate chat in the current tab, retained across reloads. Closing the tab ends the chat cache. The SQLite collection remains persistent.
 
 By default the SQLite file is `data/messages.sqlite` beside the server. To use one file per workstation, start the server with a distinct filename:
 

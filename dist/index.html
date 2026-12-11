@@ -37,11 +37,8 @@
         <div><h1>Mia</h1><small>Simulated chat · Responses recorded locally</small></div>
       </div>
       <div id="thread">
-        <figure>
-          <img id="cover" alt="">
-          <figcaption id="caption"></figcaption>
-        </figure>
         <div id="history" role="log" aria-label="Sent messages"></div>
+        <div id="preview"></div>
       </div>
       <div class="choices">
         <h2>Tap a message to send</h2>
@@ -54,6 +51,10 @@
       <div id="feedback" role="status"></div>
     </section>
   </main>
+  <dialog id="replay" aria-labelledby="replay-title">
+    <header><h2 id="replay-title">Replay</h2><button id="close-replay" type="button">Close</button></header>
+    <video controls playsinline></video>
+  </dialog>
   <dialog id="identity">
     <form id="change-user">
       <h2>Participant ID</h2>

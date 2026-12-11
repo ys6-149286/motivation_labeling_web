@@ -108,7 +108,7 @@ nav button { flex: 1; background: white; border: 1px solid var(--line); }
 h1 { font-size: 1.05rem; }
 small { display: block; font-size: .76rem; }
 #thread { flex: 1; min-height: 0; overflow: auto; padding: 18px 22px 8px; }
-figure {
+.clip-card {
   position: relative;
   margin: 0 0 0 auto;
   width: fit-content;
@@ -116,9 +116,9 @@ figure {
   overflow: hidden;
   background: #272337;
 }
-#cover { display: block; height: clamp(150px, 27dvh, 280px); max-width: 100%; object-fit: contain; }
-#cover[hidden] { display: none; }
-figcaption {
+.chat-cover { display: block; height: clamp(150px, 27dvh, 280px); max-width: 100%; object-fit: contain; }
+.chat-cover[hidden] { display: none; }
+.clip-caption {
   position: absolute;
   inset: auto 0 0;
   padding: 22px 12px 10px;
@@ -126,7 +126,7 @@ figcaption {
   color: white;
   font-size: .8rem;
 }
-#cover[hidden] + figcaption { position: static; }
+.chat-cover[hidden] + .clip-caption { position: static; }
 .choices { padding: 12px 22px; }
 h2 { font-weight: 600; }
 ul { list-style: none; padding: 0; }
@@ -159,3 +159,9 @@ dialog nav { margin-top: 16px; }
   .contact { padding: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { li, .bubble { animation: none; } }
+
+.clip-card { display: block; padding: 0; margin-top: 10px; }
+.clip-caption { text-align: left; }
+#replay { width: min(90vw, 460px); padding: 12px; }
+#replay header { height: auto; padding: 0 0 8px; }
+#replay video { display: block; width: 100%; height: min(66dvh, 640px); }
