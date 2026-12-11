@@ -3,54 +3,65 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Motivation Labeling</title>
+  <title>Relay · Motivation Labeling</title>
   <link rel="stylesheet" href="style.css">
   <script src="clips.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
-  <header><h1>Motivation Labeling</h1></header>
+  <header>
+    <div class="brand"><span class="mark" aria-hidden="true">↗</span>Relay</div>
+    <button id="participant" type="button" title="Change participant"></button>
+  </header>
   <main>
-    <section class="player-panel" aria-labelledby="player-heading">
-      <div class="panel-heading">
-        <h2 id="player-heading">Short video</h2>
-        <output id="position" aria-live="polite"></output>
-      </div>
-      <form id="clip-search" class="clip-search">
-        <label for="filename">Find a video</label>
-        <div class="search-row">
-          <input id="filename" type="search" placeholder="e.g. 120.mp4" autocomplete="off" required disabled>
-          <button id="search-button" type="submit" disabled>Go</button>
-        </div>
-        <p id="search-status" role="status"></p>
+    <section class="watch" aria-label="Short video">
+      <form id="clip-search">
+        <input id="filename" type="search" aria-label="Find a video" placeholder="Find a video by ID" required disabled>
+        <button id="search-button" disabled>Go</button>
+        <output id="position"></output>
       </form>
+      <p id="search-status" role="status"></p>
       <video id="player" controls playsinline preload="metadata" aria-label="Short video player"></video>
       <div class="timeline">
-        <label for="timeline">Seek</label>
-        <input id="timeline" type="range" min="0" max="0" step="0.1" value="0" disabled>
+        <input id="timeline" aria-label="Seek" type="range" min="0" max="0" step=".1" value="0" disabled>
         <span id="elapsed">0:00</span>
       </div>
-      <nav aria-label="Video navigation">
-        <button id="previous" type="button" disabled>← Previous</button>
-        <button id="next" type="button" disabled>Next video →</button>
+      <nav>
+        <button id="previous" disabled>← Previous</button>
+        <button id="next" disabled>Next video →</button>
       </nav>
     </section>
-
-    <div class="forward" aria-hidden="true"><span></span>Forward</div>
-
-    <section class="conversation" aria-labelledby="conversation-heading">
-      <div class="panel-heading">
-        <h2 id="conversation-heading">Conversation preview</h2>
+    <section class="chat" aria-label="Direct messages">
+      <div class="contact">
+        <span class="avatar" aria-hidden="true">M</span>
+        <div><h1>Mia</h1><small>Simulated chat · Responses recorded locally</small></div>
       </div>
-      <div class="chat">
+      <div id="thread">
         <figure>
           <img id="cover" alt="">
           <figcaption id="caption"></figcaption>
         </figure>
-        <h3>Suggested messages</h3>
-        <ul id="suggestions" aria-label="Suggested messages"></ul>
+        <div id="history" role="log" aria-label="Sent messages"></div>
       </div>
+      <div class="choices">
+        <h2>Tap a message to send</h2>
+        <ul id="suggestions"></ul>
+      </div>
+      <form id="compose">
+        <textarea id="message" rows="1" maxlength="2000" aria-label="Message" placeholder="Write a message…" disabled></textarea>
+        <button id="send" disabled>Send</button>
+      </form>
+      <div id="feedback" role="status"></div>
     </section>
   </main>
+  <dialog id="identity">
+    <form id="change-user">
+      <h2>Participant ID</h2>
+      <input id="user-id" aria-label="Participant ID" pattern="[A-Za-z0-9_\-]{1,64}" maxlength="64" required autocomplete="off">
+      <p>Use letters, numbers, underscores or hyphens. Each participant should have a unique ID.</p>
+      <button id="generate" type="button">Generate new ID</button>
+      <nav><button type="button" id="cancel">Cancel</button><button class="primary">Apply</button></nav>
+    </form>
+  </dialog>
 </body>
 </html>

@@ -1,3 +1,5 @@
+import { openRecords } from "./records.mjs";
+import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -9,12 +11,13 @@ import { createServer } from "node:http";
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
+    db: { type: "string" },
     "video-dir": { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
 
-const usage = "Usage: node serve.mjs [port] [--video-dir /path/to/videos]";
+const usage = "Usage: node serve.mjs [port] [--video-dir /path/to/videos] [--db /path/to/messages.sqlite]";
 if (values.help) {
   console.log(usage);
   process.exit(0);
@@ -33,6 +36,49 @@ try {
   console.error(`Cannot read video folder: ${sfvDirectory} (${error.code})`);
   process.exit(1);
 }
+const dbPath = values.db ? resolve(values.db) : fileURLToPath(new URL("./data/messages.sqlite", import.meta.url));
+const { save } = openRecords(dbPath);
+console.log("Experiment database:", dbPath);
+
+async function recordMessage(request, response) {
+  if (request.headers["content-type"] !== "application/json" ||
+      request.headers.origin !== `http://${request.headers.host}`) {
+    return response.writeHead(403).end();
+  }
+  let row;
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of request) {
+      size += chunk.length;
+      if (size > 16384) return response.writeHead(413).end();
+      chunks.push(chunk);
+    }
+    row = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    return response.writeHead(400).end();
+  }
+  const validRank = row?.source === "suggested"
+    ? [1, 2, 3].includes(row.suggestion_rank)
+    : row?.source === "typed" && row.suggestion_rank === null;
+  if (!validRank || typeof row.event_id !== "string" ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(row.event_id) ||
+      typeof row.video_id !== "string" || !/^\d{1,128}$/.test(row.video_id) ||
+      typeof row.user_id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(row.user_id) ||
+      typeof row.motivation !== "string" || !row.motivation.trim() || row.motivation.length > 2000) {
+    return response.writeHead(400).end();
+  }
+  const file = await lstat(join(sfvDirectory, row.video_id + ".mp4")).catch(() => null);
+  if (!file?.isFile()) return response.writeHead(404).end();
+  try {
+    const added = save({ ...row, sent_at: new Date().toISOString() });
+    response.writeHead(added ? 201 : 200).end();
+  } catch (error) {
+    console.error("Message save failed:", error.code ?? error.message);
+    response.writeHead(error.message === "Conflicting event ID" ? 409 : 500).end();
+  }
+}
+
 const run = promisify(execFile);
 const filenamePattern = /^\d+\.mp4$/;
 
@@ -46,6 +92,9 @@ const contentTypes = {
 
 createServer(async (request, response) => {
   const path = request.url === "/" ? "/index.html" : request.url;
+  if (path === "/messages" && request.method === "POST") {
+    return recordMessage(request, response);
+  }
   if (path === "/clips.json" && request.method === "GET") {
     try {
       const entries = await readdir(sfvDirectory, { withFileTypes: true });

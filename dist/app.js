@@ -46,7 +46,12 @@ let currentIndex = 0;
 let usingSfv = false;
 
 function showClip(index, play = false) {
+  if (pending) return;
   currentIndex = index;
+  historyList.replaceChildren();
+  draft.value = "";
+  feedback.textContent = "";
+  if (!usingSfv) feedback.textContent = "Start the local server to record messages.";
   const filename = filenames[index];
   const messages = suggestionsByFilename.get(filename) ?? defaultSuggestions;
   const poster = usingSfv
@@ -63,17 +68,23 @@ function showClip(index, play = false) {
   cover.src = poster;
   cover.alt = `Still image from ${filename}`;
   caption.textContent = filename;
-  position.textContent = `${index + 1} / ${filenames.length}`;
-  previous.disabled = index === 0;
-  next.disabled = index === filenames.length - 1;
+  const videoId = filename.slice(0, -4);
+  filenameInput.value = videoId;
+  position.textContent = `ID ${videoId}`;
+  position.title = `${filenames.length} videos available`;
   if (usingSfv) status.textContent = "";
 
-  suggestions.replaceChildren(...messages.map((message) => {
+  suggestions.replaceChildren(...messages.map((message, rank) => {
     const item = document.createElement("li");
-    item.textContent = message;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = message;
+    button.addEventListener("click", () => sendMessage(message, rank + 1));
+    item.append(button);
     return item;
   }));
 
+  updateControls();
   if (play) {
     // Manual playback remains available if the browser rejects scripted playback.
     player.play().catch(() => {});
@@ -91,7 +102,10 @@ search.addEventListener("submit", (event) => {
   const index = filenames.indexOf(filename);
 
   if (index === -1) {
-    status.textContent = "Video not found. Enter a filename like 120.mp4.";
+    const current = filenames[currentIndex];
+    status.textContent = `“${query}” was not found. Still showing ${current}.`;
+    filenameInput.value = current.slice(0, -4);
+    filenameInput.select();
     return;
   }
 
@@ -117,9 +131,131 @@ async function initialize() {
     return;
   }
 
-  filenameInput.disabled = false;
-  searchButton.disabled = false;
-  showClip(0);
+  const restored = pending ? filenames.indexOf(pending.video_id + ".mp4") : 0;
+  const retry = pending;
+  pending = null;
+  showClip(Math.max(0, restored));
+  if (retry) {
+    pending = retry;
+    showRetry();
+  }
 }
+
+
+const participant = document.querySelector("#participant");
+const identity = document.querySelector("#identity");
+const userInput = document.querySelector("#user-id");
+const draft = document.querySelector("#message");
+const compose = document.querySelector("#compose");
+const send = document.querySelector("#send");
+const historyList = document.querySelector("#history");
+const feedback = document.querySelector("#feedback");
+const thread = document.querySelector("#thread");
+let pending = JSON.parse(sessionStorage.getItem("pendingMessage") || "null");
+let userId = pending?.user_id ?? sessionStorage.getItem("participant") ?? crypto.randomUUID();
+
+function setParticipant(value) {
+  userId = value;
+  sessionStorage.setItem("participant", value);
+  const label = value.length > 18 ? value.slice(0, 8) + "…" : value;
+  participant.textContent = "ID · " + label + "  ⌄";
+  participant.title = "Change participant · " + value;
+}
+
+setParticipant(userId);
+participant.addEventListener("click", () => {
+  userInput.value = userId;
+  identity.showModal();
+  userInput.select();
+});
+document.querySelector("#generate").onclick = () => { userInput.value = crypto.randomUUID(); };
+document.querySelector("#cancel").onclick = () => identity.close();
+document.querySelector("#change-user").onsubmit = event => {
+  event.preventDefault();
+  if (userInput.value !== userId) {
+    setParticipant(userInput.value);
+    if (filenames.length) showClip(currentIndex);
+  }
+  identity.close();
+};
+
+function updateControls() {
+  const locked = Boolean(pending);
+  participant.disabled = locked;
+  previous.disabled = locked || currentIndex === 0;
+  next.disabled = locked || currentIndex >= filenames.length - 1;
+  filenameInput.disabled = searchButton.disabled = locked || !usingSfv;
+  draft.disabled = locked || !usingSfv;
+  send.disabled = draft.disabled || !draft.value.trim();
+  for (const button of suggestions.querySelectorAll("button")) {
+    button.disabled = draft.disabled;
+  }
+}
+
+function showRetry() {
+  feedback.textContent = "Delivery unconfirmed for " + pending.video_id + ".mp4. Check the server and video folder. ";
+  const retry = document.createElement("button");
+  retry.textContent = "Retry";
+  retry.onclick = deliver;
+  feedback.append(retry);
+  updateControls();
+}
+
+async function deliver() {
+  feedback.textContent = "Sending…";
+  updateControls();
+  try {
+    const response = await fetch("/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(pending),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error("Save failed");
+  } catch {
+    showRetry();
+    return;
+  }
+
+  const bubble = document.createElement("p");
+  bubble.className = "bubble";
+  bubble.textContent = pending.motivation;
+  const receipt = document.createElement("p");
+  receipt.className = "receipt";
+  receipt.textContent = "Sent ✓";
+  historyList.append(bubble, receipt);
+  thread.scrollTop = thread.scrollHeight;
+  if (pending.source === "typed") draft.value = "";
+  sessionStorage.removeItem("pendingMessage");
+  pending = null;
+  feedback.textContent = "";
+  updateControls();
+}
+
+function sendMessage(text, rank = null) {
+  if (!usingSfv || pending || !text.trim()) return;
+  pending = {
+    event_id: crypto.randomUUID(),
+    user_id: userId,
+    video_id: filenames[currentIndex].slice(0, -4),
+    motivation: text.trim(),
+    source: rank === null ? "typed" : "suggested",
+    suggestion_rank: rank,
+  };
+  sessionStorage.setItem("pendingMessage", JSON.stringify(pending));
+  deliver();
+}
+
+draft.addEventListener("input", updateControls);
+draft.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    compose.requestSubmit();
+  }
+});
+compose.onsubmit = event => {
+  event.preventDefault();
+  sendMessage(draft.value);
+};
 
 initialize();
