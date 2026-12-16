@@ -16,16 +16,13 @@ node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/test.sqlite --lan
 
 ### 不在同一個 Wi-Fi
 
-先安裝一次 `brew install cloudflared`，再開兩個終端機：
+先安裝一次 `brew install cloudflared`，再按兩下 `start.command`（或在終端機執行 `./start.command`）。終端機會顯示兩個網址：一個給這台 Mac，一個給別人的手機。按 Ctrl+C 停止。
 
-```sh
-node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/phone.sqlite --tunnel
-cloudflared tunnel --url http://127.0.0.1:8771
-```
-
-手機開啟第二個終端機顯示的 `https://….trycloudflare.com`，後面接上第一個終端機顯示的 `/?key=…`。之後 24 小時內同一支手機不用再輸入 key。
-
-每次啟動都會換新的 key，電腦要保持開機。拿到完整網址的人都能看到影片和聊天紀錄，只傳給要測試的人。測完在兩個終端機按 Ctrl+C，網址就失效。
+- 預設用連接埠 8771，被占用就自動往下找（8772、8773…）。
+- 影片讀取 `~/Downloads/SFV`，紀錄寫入 `data/records.sqlite`，重新啟動後會接著寫。收到的訊息會即時顯示在終端機。
+- 每次啟動都會換新的網址和 key，對外網址也存在 `link.txt`（停止時刪除，不會提交到 repo）。
+- 拿到完整網址的人都能看到影片和聊天紀錄，只傳給要測試的人。同一支手機 24 小時內不用再輸入 key。
+- 使用時 Mac 要開著、連著網路，不要闔上螢幕。
 
 ## 操作
 
