@@ -1,39 +1,40 @@
-# Motivation Labeling Demo
+# Relay：按分享才出現動機句子
 
-Use Node.js 24+ to run the local server and FFmpeg on your PATH to generate video covers. The project has no npm dependencies.
-
-From the repository directory, pass the local folder that contains your numbered MP4s:
+需要 Node.js 24 以上和 FFmpeg，沒有 npm 套件。
 
 ```sh
-node serve.mjs 8771 --video-dir "/path/to/my videos"
+node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/test.sqlite
 ```
 
-Open [the local demo](http://127.0.0.1:8771/). A relative folder path is resolved from your terminal's current directory. If you omit `--video-dir`, the server uses `SFV_DIRECTORY` when set, or `~/Downloads/SFV` otherwise. The default port is `8765`.
+開啟 http://127.0.0.1:8771/ 。影片檔名需為「數字.mp4」。按 Ctrl+C 停止。
 
-The server scans the specified folder when you open or reload the page. It reads numbered files such as `1.mp4` and `120.mp4` from that folder, with Next video following numeric filename order. Enter the number or full filename in the search box to jump to a clip. The conversation panel shows a still frame from the same file and sample suggestions.
+## 操作
 
-Each user runs the server on the computer that holds their videos. It listens on loopback, so the demo is accessible from that computer. Keep videos in your own folder. The repository contains the server and web UI.
+1. 左側播放影片，右側是聊天紀錄。一開始沒有推薦句。
+2. 按「分享」才會出現三句。上方可切換伴侶、家人、朋友，句子會換口氣。
+3. 點一句就送出，也可以自己寫一句。再按一次「分享」會收起。
+4. 換影片後推薦句會自動收起。點聊天中的影片截圖可重播。
+5. 右上角可換用戶 ID。歷史紀錄從 SQLite 讀回，關掉分頁後仍在。
 
-## Collect experiment responses
+鍵盤上下鍵換影片，空白鍵播放或暫停。
 
-Use the local Node server for collection. The public GitHub Pages preview has no database. The right panel simulates a conversation. The server saves each response locally before displaying “Sent”.
+## 資料庫
 
-The ID in the header defaults to a random UUID kept in the current tab across reloads. Click it to enter an assigned ID or generate a new one, then select Apply. Switch IDs between participants sharing a computer. Use the same assigned ID if a participant continues on another computer. Use consistent filenames for the same videos across devices.
+| 檔案 | 內容 |
+|---|---|
+| `data/motivation.sqlite` | 影片、動機、概念和句子。網頁只讀取，不會修改。**不在這個 repo**，請向專案成員索取 |
+| `--db` 指定的檔案 | 實驗收集到的訊息和操作 |
 
-Click a suggestion to send it immediately, or enter a message and press Send or Enter. Shift+Enter adds a line break. If a save fails, keep the tab open, restore the server with the same database and folder, and click Retry. The original event ID prevents duplicate writes. Scroll up to revisit sent messages and their video covers. Select a cover to replay in a separate player. Each participant has a separate chat in the current tab, retained across reloads. Closing the tab ends the chat cache. The SQLite collection remains persistent.
+沒有 `data/motivation.sqlite` 時網頁仍可啟動，但每支影片都顯示相同的通用句。也可以用 `--motivation-db` 指定其他位置。`data/` 和 `*.sqlite*` 已列入 `.gitignore`，收集到的資料和研究資料都不要提交到公開 repo。
 
-By default the SQLite file is `data/messages.sqlite` beside the server. To use one file per workstation, start the server with a distinct filename:
+影片對應句子用這個檢視表查：
 
-```sh
-node serve.mjs 8771 --video-dir "/path/to/videos" --db data/station-A.sqlite
+```sql
+SELECT recipient, rank, motivation, text FROM v_video_motivation_sentence WHERE video_id = '334';
 ```
 
-The `messages` table appends one row per send. It stores `video_id` (filename stem as text), `motivation`, `user_id`, `sent_at` (UTC server time), `source` (suggested or typed), `suggestion_rank` (1–3 or NULL for typed), and `event_id` (UUID). Repeating the same message intentionally creates a new event.
+`messages` 每送出一次新增一列：`event_id`、`video_id`、`user_id`、`motivation`（訊息內容）、`sent_at`、`source`（suggested 或 typed）、`suggestion_rank`、`recipient`、`goal_id`、`sentence_id`。前七欄和原版相同，用舊版收集的資料庫可以直接接著用。
 
-Stop collection with Ctrl+C before copying each computer's database. Give the copies unique names. Merge them in the project directory:
+`interactions` 記錄分享面板開關、換對象、喜歡和收藏，可以看出有人打開分享卻沒有送出。
 
-```sh
-node merge.mjs data/combined.sqlite data/station-A.sqlite data/station-B.sqlite
-```
-
-The output can be reused for later batches. Matching event IDs with identical records are skipped. Conflicting records abort the whole batch. Keep data files out of public repositories.
+合併多台電腦的資料：`node merge.mjs data/combined.sqlite data/A.sqlite data/B.sqlite`

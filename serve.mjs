@@ -1,4 +1,5 @@
 import { openRecords } from "./records.mjs";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
@@ -13,11 +14,12 @@ const { values, positionals } = parseArgs({
   options: {
     db: { type: "string" },
     "video-dir": { type: "string" },
+    "motivation-db": { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
 
-const usage = "Usage: node serve.mjs [port] [--video-dir /path/to/videos] [--db /path/to/messages.sqlite]";
+const usage = "Usage: node serve.mjs [port] [--video-dir /path/to/videos] [--db /path/to/messages.sqlite] [--motivation-db /path/to/motivation.sqlite]";
 if (values.help) {
   console.log(usage);
   process.exit(0);
@@ -37,7 +39,54 @@ try {
   process.exit(1);
 }
 const dbPath = values.db ? resolve(values.db) : fileURLToPath(new URL("./data/messages.sqlite", import.meta.url));
-const { save } = openRecords(dbPath);
+const { save, act, history } = openRecords(dbPath);
+const motivationPath = values["motivation-db"] ? resolve(values["motivation-db"]) : fileURLToPath(new URL("./data/motivation.sqlite", import.meta.url));
+let sentences;
+try {
+  sentences = new DatabaseSync(motivationPath, { readOnly: true }).prepare(`SELECT rank, text, goal_id, sentence_id
+    FROM v_video_motivation_sentence WHERE video_id = ? AND relation = ? ORDER BY rank`);
+} catch (error) {
+  console.warn(`No motivation database at ${motivationPath} (${error.message}). Every video gets the same general sentences.`);
+}
+if (sentences) console.log("Motivation database:", motivationPath);
+const relations = ["partner", "family", "friend"];
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const userPattern = /^[a-zA-Z0-9_-]{1,64}$/;
+const fallback = {
+  partner: ["看到這個就想到你", "你看這個，覺得怎麼樣", "沒什麼事，就想傳給你"],
+  family: ["滑到這個，傳給你們看看", "這個滿有意思的，你們覺得呢", "有空看一下這個"],
+  friend: ["滑到這個，丟給你", "你覺得這個怎麼樣", "這個你應該會想看"],
+};
+
+async function readJson(request) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 16384) throw new Error("Too large");
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+async function recordAction(request, response) {
+  if (request.headers["content-type"] !== "application/json" ||
+      request.headers.origin !== `http://${request.headers.host}`) return response.writeHead(403).end();
+  const row = await readJson(request).catch(() => null);
+  if (!uuid.test(row?.event_id) || !/^\d{1,128}$/.test(row.video_id) || !userPattern.test(row.user_id) ||
+      !["share_open", "share_close", "recipient", "like", "unlike", "save", "unsave"].includes(row.kind) ||
+      !(row.recipient == null || relations.includes(row.recipient))) return response.writeHead(400).end();
+  try {
+    response.writeHead(act({ ...row, created_at: new Date().toISOString() }) ? 201 : 200).end();
+  } catch (error) {
+    console.error("Action save failed:", error.message);
+    response.writeHead(500).end();
+  }
+}
+
+function sendJson(response, body) {
+  response.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }).end(JSON.stringify(body));
+}
 console.log("Experiment database:", dbPath);
 
 async function recordMessage(request, response) {
@@ -65,7 +114,9 @@ async function recordMessage(request, response) {
       !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(row.event_id) ||
       typeof row.video_id !== "string" || !/^\d{1,128}$/.test(row.video_id) ||
       typeof row.user_id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(row.user_id) ||
-      typeof row.motivation !== "string" || !row.motivation.trim() || row.motivation.length > 2000) {
+      typeof row.motivation !== "string" || !row.motivation.trim() || row.motivation.length > 2000 ||
+      !relations.includes(row.recipient) ||
+      ![row.goal_id, row.sentence_id].every(id => id === null || Number.isInteger(id))) {
     return response.writeHead(400).end();
   }
   const file = await lstat(join(sfvDirectory, row.video_id + ".mp4")).catch(() => null);
@@ -94,6 +145,19 @@ createServer(async (request, response) => {
   const path = request.url === "/" ? "/index.html" : request.url;
   if (path === "/messages" && request.method === "POST") {
     return recordMessage(request, response);
+  }
+  if (path === "/actions" && request.method === "POST") return recordAction(request, response);
+  const { pathname, searchParams } = new URL(path, "http://localhost");
+  if (pathname === "/history" && request.method === "GET") {
+    const user = searchParams.get("user_id") ?? "";
+    return userPattern.test(user) ? sendJson(response, history(user)) : response.writeHead(400).end();
+  }
+  if (pathname === "/suggestions" && request.method === "GET") {
+    const relation = searchParams.get("recipient");
+    if (!relations.includes(relation)) return response.writeHead(400).end();
+    const found = !sentences ? [] : sentences.all(searchParams.get("video_id") ?? "", relation);
+    return sendJson(response, found.length === 3 ? found
+      : fallback[relation].map((text, index) => ({ rank: index + 1, text, goal_id: null, sentence_id: null })));
   }
   if (path === "/clips.json" && request.method === "GET") {
     try {
