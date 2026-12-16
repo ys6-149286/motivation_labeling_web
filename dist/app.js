@@ -319,7 +319,7 @@ function renderAi() {
   const sharing = unsentToAi();
   const card = row => row.recipient === "ai" && row.video_id ? [clipCard(row.video_id)] : [];
   $("#ai-history").replaceChildren(...ai.rows.flatMap(row => [...card(row), bubble(row.prompt), bubble(row.reply.replace(/\*\*(.+?)\*\*/g, "$1"), "reply")]),
-    ...(ai.asking ? [...card(ai.asking), bubble(ai.asking.prompt), bubble(ai.asking.video_id && ai.asking.recipient === "ai" ? "正在看影片…" : "思考中…", "reply waiting")] : []));
+    ...(ai.asking ? [...card(ai.asking), bubble(ai.asking.prompt), bubble(ai.asking.video_id && ai.asking.recipient === "ai" ? "正在看你分享的影片…" : "思考中…", "reply waiting")] : []));
   $("#ai-preview").replaceChildren(...(sharing && !ai.asking ? [clipCard(sharing)] : []));
   aiSuggestions.hidden = !sharing || Boolean(ai.asking);
   $("#ai-empty").textContent = ai.rows.length || ai.asking || sharing ? "" : "想問什麼都可以。這裡的對話不會傳給好友。";

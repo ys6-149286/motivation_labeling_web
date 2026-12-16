@@ -34,10 +34,10 @@ export function aiSettings() {
   return settings;
 }
 
-// turns: earlier exchanges, oldest first, as { prompt, reply, image }. question: { prompt, image }. An image is a JPEG Buffer.
+// turns: earlier exchanges, oldest first, as { prompt, reply }.
 // Errors carry a reason when one is known:
 // "not_ready" (no usable key) or "busy" (the provider's rate limit or free allowance is used up).
-export const askAi = (turns, question, chosen) => providers[chosen.provider](turns, question, chosen);
+export const askAi = (turns, prompt, chosen) => providers[chosen.provider](turns, prompt, chosen);
 
 const failure = (message, reason) => Object.assign(new Error(message), { reason });
 function answer(text, cutOff, usage) {
@@ -45,10 +45,8 @@ function answer(text, cutOff, usage) {
   return { ...usage, status: "done", reply: cutOff ? text.trim() + "…" : text.trim() };
 }
 
-async function askClaude(turns, question, { model, effort, maxReplyTokens, systemPrompt }) {
+async function askClaude(turns, prompt, { model, effort, maxReplyTokens, systemPrompt }) {
   if (!Anthropic) throw failure("@anthropic-ai/sdk is not installed. Run: npm ci", "not_ready");
-  const said = ({ prompt, image }) => ({ role: "user", content: !image ? prompt
-    : [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image.toString("base64") } }, { type: "text", text: prompt }] });
   let response;
   try {
     client ??= new Anthropic({ timeout: 30000, maxRetries: 1 });
@@ -57,7 +55,7 @@ async function askClaude(turns, question, { model, effort, maxReplyTokens, syste
       max_tokens: maxReplyTokens,
       system: systemPrompt,
       output_config: { effort },
-      messages: [...turns.flatMap(turn => [said(turn), { role: "assistant", content: turn.reply }]), said(question)],
+      messages: [...turns.flatMap(turn => [{ role: "user", content: turn.prompt }, { role: "assistant", content: turn.reply }]), { role: "user", content: prompt }],
     });
   } catch (error) {
     // Anything that is not an API error here means no usable credentials were found.
@@ -69,10 +67,10 @@ async function askClaude(turns, question, { model, effort, maxReplyTokens, syste
   return answer(response.content.filter(block => block.type === "text").map(block => block.text).join(""), response.stop_reason === "max_tokens", usage);
 }
 
-async function askGemini(turns, question, { model, effort, maxReplyTokens, systemPrompt }) {
+async function askGemini(turns, prompt, { model, effort, maxReplyTokens, systemPrompt }) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw failure("GEMINI_API_KEY is not set", "not_ready");
-  const said = ({ prompt, image }) => ({ role: "user", parts: [...(image ? [{ inlineData: { mimeType: "image/jpeg", data: image.toString("base64") } }] : []), { text: prompt }] });
+  const said = (role, text) => ({ role, parts: [{ text }] });
   const base = process.env.GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com";
   const send = () => fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
@@ -80,7 +78,7 @@ async function askGemini(turns, question, { model, effort, maxReplyTokens, syste
     signal: AbortSignal.timeout(20000),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt }] },
-      contents: [...turns.flatMap(turn => [said(turn), { role: "model", parts: [{ text: turn.reply }] }]), said(question)],
+      contents: [...turns.flatMap(turn => [said("user", turn.prompt), said("model", turn.reply)]), said("user", prompt)],
       generationConfig: { maxOutputTokens: maxReplyTokens, thinkingConfig: { thinkingLevel: effort.toUpperCase() } },
     }),
   });

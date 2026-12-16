@@ -51,10 +51,11 @@ ai.failUnanswered();
 const envFile = fileURLToPath(new URL("./.env", import.meta.url));
 if (existsSync(envFile)) process.loadEnvFile(envFile);      // the API key, if it is kept here
 const motivationPath = values["motivation-db"] ? resolve(values["motivation-db"]) : fileURLToPath(new URL("./data/motivation.sqlite", import.meta.url));
-let sentences, motivations;
+let sentences, motivations, videoFacts;
 try {
   const source = new DatabaseSync(motivationPath, { readOnly: true });
   motivations = source.prepare("SELECT motivation, concept FROM v_video_motivation_sentence WHERE video_id = ? AND sentence_id = ? AND relation = 'friend'");
+  videoFacts = source.prepare("SELECT category, subcategory, summary FROM videos WHERE video_id = ?");
   sentences = source.prepare(`SELECT rank, text, goal_id, sentence_id
     FROM v_video_motivation_sentence WHERE video_id = ? AND relation = ? ORDER BY rank`);
 } catch (error) {
@@ -142,23 +143,16 @@ function sendJson(response, body, code = 200) {
 console.log("Experiment database:", dbPath);
 
 const isShare = row => row.recipient === "ai" && row.video_id != null;
-// What the AI reads for a shared video: the motivation behind the chosen sentence, then the message itself.
-function wording(row, image) {
+// What the AI reads for a shared video: what the motivation database says about it, the motivation behind the chosen
+// sentence, then the message itself. The video file is never sent.
+function wording(row) {
   if (!isShare(row)) return row.prompt;
-  const motivation = row.sentence_id != null && motivations?.get(row.video_id, row.sentence_id);
-  return `（我分享了一支影片給你${image ? "，附圖由左到右是影片前段、中段、後段的畫面" : ""}。${motivation ? `分享的動機：${motivation.motivation}${motivation.concept ? `（${motivation.concept}）` : ""}。` : ""}）\n我說：${row.prompt}`;
-}
-// Three moments of a video side by side in one JPEG: near the start, the middle and near the end.
-async function screenshots(id) {
-  const file = join(sfvDirectory, id + ".mp4");
-  const { stdout: length } = await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file], { timeout: 15000 });
-  const seconds = Number(length) || 0;
-  const { stdout } = await run("ffmpeg", ["-nostdin", "-v", "error",
-    ...[0.1, 0.5, 0.85].flatMap(part => ["-ss", (seconds * part).toFixed(2), "-i", file]),
-    "-filter_complex", "[0:v]scale=-2:640,setsar=1[a];[1:v]scale=-2:640,setsar=1[b];[2:v]scale=-2:640,setsar=1[c];[a][b][c]hstack=3",
-    "-frames:v", "1", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "pipe:1"], { encoding: "buffer", timeout: 20000, maxBuffer: 8 << 20 });
-  if (!stdout.length) throw new Error(`No screenshots from video ${id}`);
-  return stdout;
+  const about = videoFacts?.get(row.video_id), motivation = row.sentence_id != null && motivations?.get(row.video_id, row.sentence_id);
+  return ["（我分享了一支影片給你。",
+    about && `影片分類：${[about.category, about.subcategory].filter(Boolean).join("，")}`,
+    `影片內容：${about?.summary?.trim() || "沒有內容說明"}`,
+    motivation && `分享的動機：${[motivation.motivation, motivation.concept].filter(Boolean).join("，")}`,
+    "）", `我說：${row.prompt}`].filter(Boolean).join("\n");
 }
 
 const quota = userId => {
@@ -185,13 +179,9 @@ async function chatWithAi(request, response) {
   if (!ai.ask(asked, settings)) return sendJson(response, { error: "limit", ...quota(row.user_id) }, 429);
   let answer;
   try {
-    // The AI sees the video shared last, so it can also answer what is asked about it next.
-    const exchange = [...turns, asked], last = exchange.findLast(isShare);
-    const image = last && await screenshots(last.video_id).catch(error => { if (last === asked) throw error; });
-    const [question, ...earlier] = exchange
-      .map(turn => ({ turn, image: turn === last ? image : undefined }))
-      .map(({ turn, image }) => ({ prompt: wording(turn, image), reply: turn.reply, image })).reverse();
-    answer = await askAi(earlier.reverse(), question, image && row.recipient === "ai" ? { ...settings, systemPrompt: `${settings.systemPrompt}\n\n${settings.sharePrompt}` } : settings);
+    const friendly = row.recipient === "ai" && [...turns, asked].some(isShare);
+    answer = await askAi(turns.map(turn => ({ prompt: wording(turn), reply: turn.reply })), wording(asked),
+      friendly ? { ...settings, systemPrompt: `${settings.systemPrompt}\n\n${settings.sharePrompt}` } : settings);
   } catch (error) {
     ai.finish(row.event_id, { status: "failed" });
     console.error("AI reply failed:", error.message);

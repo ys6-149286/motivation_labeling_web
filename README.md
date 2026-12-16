@@ -48,10 +48,10 @@ TUNNEL_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 ## 操作
 
 1. 上滑隨機播放下一支，下滑回到上一支。全部看過一輪才會重複。
-2. 按「分享」，選好友1 或好友2，會直接進入和對方的聊天視窗。
+2. 按「分享」，選好友1、好友2 或 AI，會直接進入和對方的聊天視窗。分享給 AI 時，它會像朋友一樣回覆。
 3. 「聊天」分頁會直接顯示三句建議，點一句就送出，三句隨即消失；也可以自己輸入。沒有分享影片時，從右上角的訊息進去一樣能聊天。
-4. 「AI」分頁是一般的 AI 聊天，和影片、建議句無關。每個用戶一段對話，從哪個好友進去都一樣。
-5. 右上角的訊息圖示可看兩個好友的歷史紀錄。
+4. 好友聊天裡的「AI」分頁是一般的 AI 聊天。每個用戶只有一段 AI 對話，從好友的分頁或從訊息裡的 AI 進去都一樣。
+5. 右上角的訊息圖示可看兩個好友和 AI 的歷史紀錄。
 6. 左上角的 ID 可更換用戶，也能輸入影片編號直接前往。
 
 影片一開始是靜音，按「開聲音」後會一直保持。電腦上可用滾輪、上下鍵和空白鍵。
@@ -79,6 +79,9 @@ TUNNEL_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 | `maxReplyTokens` | 單次回覆上限（含思考） |
 | `rememberedTurns` | 每次帶給 AI 的前幾輪對話，越多越貴 |
 | `systemPrompt` | 給 AI 的固定指示 |
+| `sharePrompt` | 有影片分享給 AI 之後另外加上的指示，決定它像朋友一樣回覆的語氣 |
+
+分享影片給 AI 時，送給它的是 `data/motivation.sqlite` 裡那支影片的分類和摘要（`videos`）、所選建議句的動機，以及使用者送出的話。影片檔和畫面都不會送出。沒有摘要的影片，AI 只知道分類。每次分享算一次提問。
 
 兩種次數都由伺服器檢查，用完就不會呼叫 AI。`dailyLimit` 依用戶 ID 計算，換 ID 會重新計算，但仍受 `dailyLimitAllUsers` 限制。建議在 Claude Console 另外設定花費上限。要再加別家的 AI，主要改 `ai.mjs`。
 
@@ -103,6 +106,6 @@ SELECT recipient, rank, motivation, text FROM v_video_motivation_sentence WHERE 
 
 `recipient` 現在是 `friend1` 或 `friend2`，兩人都使用資料庫裡寫給好友的句子。舊資料的 `partner`、`family`、`friend` 保留不動；網頁上 `friend` 的舊訊息顯示在好友1，另外兩種不顯示。
 
-`ai_chats` 每問 AI 一次新增一列：`event_id`、`user_id`、`prompt`（問題）、`reply`（回覆）、`status`（pending、done、refused、failed）、`asked_at`、`replied_at`、`video_id` 和 `recipient`（從哪支影片、哪個好友進去的）、`model`、`input_tokens`、`output_tokens`。
+`ai_chats` 每問 AI 一次新增一列：`event_id`、`user_id`、`prompt`（問題）、`reply`（回覆）、`status`（pending、done、refused、failed）、`asked_at`、`replied_at`、`video_id` 和 `recipient`（`ai` 加上影片編號是把影片分享給 AI；好友加上影片編號只表示從哪裡進到 AI 分頁）、`source`、`suggestion_rank`、`goal_id`、`sentence_id`（分享給 AI 時選了哪一句，和 `messages` 相同）、`model`、`input_tokens`、`output_tokens`。
 
 合併多台電腦的資料：`node merge.mjs data/combined.sqlite data/A.sqlite data/B.sqlite`
