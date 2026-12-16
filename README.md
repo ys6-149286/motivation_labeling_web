@@ -58,10 +58,12 @@ TUNNEL_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 ## AI 聊天
 
-使用 Claude API，需要自己的 API 帳號。兩種設定方式擇一：
+預設使用 Claude API，需要自己的 API 帳號。兩種設定方式擇一：
 
 - 安裝 Anthropic 的 `ant` 指令（`brew install anthropics/tap/ant`），執行 `ant auth login`，在瀏覽器登入。
 - 在這個資料夾建立 `.env`，內容是 `ANTHROPIC_API_KEY=你的金鑰`。`.env` 已列入 `.gitignore`，不要提交。
+
+要改用 Gemini，在 [Google AI Studio](https://aistudio.google.com/) 建立金鑰，把 `GEMINI_API_KEY=你的金鑰` 加進 `.env` 後重新啟動，再把 `config.json` 的 `provider` 改成 `gemini`。專案沒有開啟計費時使用免費額度，用完會顯示「AI 現在太忙或額度用完了」，不會收費。**免費額度的內容會被 Google 用來改善產品，也可能由人工檢視，Google 要求不要送出個人或敏感資料，所以不適合正式收集受試者資料。**
 
 沒有設定時網站其他功能照常，AI 分頁會顯示「AI 還沒設定好」。
 
@@ -71,13 +73,14 @@ TUNNEL_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 |---|---|
 | `dailyLimit` | 每個用戶 ID 每天能問幾次，台灣時間午夜重算。AI 沒有成功回覆的不算 |
 | `dailyLimitAllUsers` | 所有用戶合計每天能問幾次，用來限制花費 |
-| `model` | 使用的模型。程式只接受 Claude Haiku（`claude-haiku-` 開頭），填別的會被拒絕並沿用原本的設定 |
+| `provider` | 使用哪一家：`claude` 或 `gemini` |
+| `models` | 各家使用的模型。Claude 只接受 Haiku（`claude-haiku-` 開頭），填別的會被拒絕並沿用原本的設定 |
 | `effort` | 思考程度，`low` 最快最省 |
 | `maxReplyTokens` | 單次回覆上限（含思考） |
 | `rememberedTurns` | 每次帶給 AI 的前幾輪對話，越多越貴 |
 | `systemPrompt` | 給 AI 的固定指示 |
 
-兩種次數都由伺服器檢查，用完就不會呼叫 AI。`dailyLimit` 依用戶 ID 計算，換 ID 會重新計算，但仍受 `dailyLimitAllUsers` 限制。建議在 Claude Console 另外設定花費上限。要換成別家的 AI，只需要改 `ai.mjs`。
+兩種次數都由伺服器檢查，用完就不會呼叫 AI。`dailyLimit` 依用戶 ID 計算，換 ID 會重新計算，但仍受 `dailyLimitAllUsers` 限制。建議在 Claude Console 另外設定花費上限。要再加別家的 AI，主要改 `ai.mjs`。
 
 ## 資料庫
 

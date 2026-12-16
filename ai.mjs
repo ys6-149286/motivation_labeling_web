@@ -1,8 +1,12 @@
-// The AI tab. This is the only file that talks to the model provider.
+// The AI tab. This is the only file that talks to a model provider.
 import { readFileSync } from "node:fs";
 
 const configPath = new URL("./config.json", import.meta.url);
 const Anthropic = await import("@anthropic-ai/sdk").then(module => module.default, () => null);
+// Paid credit is for Claude Haiku only, so any other Claude model is refused, whatever config.json says.
+const allowedModels = { claude: "claude-haiku-", gemini: "gemini-" };
+const providers = { claude: askClaude, gemini: askGemini };
+const refusal = "這個問題我沒辦法回答，換個問題試試。";
 let client;
 let settings = parseSettings();     // a broken config.json stops the server at startup
 
@@ -11,15 +15,16 @@ function parseSettings() {
   for (const name of ["dailyLimit", "dailyLimitAllUsers", "maxReplyTokens", "rememberedTurns"]) {
     if (!Number.isInteger(ai[name]) || ai[name] < 0) throw new Error(`config.json: ai.${name} must be a whole number, 0 or more`);
   }
-  for (const name of ["model", "effort", "systemPrompt"]) {
+  for (const name of ["provider", "effort", "systemPrompt"]) {
     if (typeof ai[name] !== "string" || !ai[name]) throw new Error(`config.json: ai.${name} must be text`);
   }
-  // The API credit is for Haiku only. Any other model is refused here, whatever config.json says.
-  if (!ai.model.startsWith("claude-haiku-")) throw new Error(`config.json: ai.model must be a Claude Haiku model, not ${ai.model}`);
-  return ai;
+  if (!Object.hasOwn(providers, ai.provider)) throw new Error(`config.json: ai.provider must be ${Object.keys(providers).join(" or ")}`);
+  const model = ai.models?.[ai.provider], start = allowedModels[ai.provider];
+  if (typeof model !== "string" || !model.startsWith(start)) throw new Error(`config.json: ai.models.${ai.provider} must start with ${start}`);
+  return { ...ai, model };
 }
 
-// Read again on every use, so a new limit applies without a restart (a restart changes the public link).
+// Read again on every use, so a change applies without a restart.
 export function aiSettings() {
   try {
     settings = parseSettings();
@@ -29,27 +34,63 @@ export function aiSettings() {
   return settings;
 }
 
-// turns: earlier exchanges, oldest first, as { prompt, reply }.
-export async function askAi(turns, prompt, { model, effort, maxReplyTokens, systemPrompt }) {
-  if (!Anthropic) throw Object.assign(new Error("@anthropic-ai/sdk is not installed. Run: npm ci"), { notReady: true });
+// turns: earlier exchanges, oldest first, as { prompt, reply }. Errors carry a reason when one is known:
+// "not_ready" (no usable key) or "busy" (the provider's rate limit or free allowance is used up).
+export const askAi = (turns, prompt, chosen) => providers[chosen.provider](turns, prompt, chosen);
+
+const failure = (message, reason) => Object.assign(new Error(message), { reason });
+function answer(text, cutOff, usage) {
+  if (!text.trim()) throw failure("The model returned no text");
+  return { ...usage, status: "done", reply: cutOff ? text.trim() + "…" : text.trim() };
+}
+
+async function askClaude(turns, prompt, { model, effort, maxReplyTokens, systemPrompt }) {
+  if (!Anthropic) throw failure("@anthropic-ai/sdk is not installed. Run: npm ci", "not_ready");
+  let response;
   try {
     client ??= new Anthropic({ timeout: 30000, maxRetries: 1 });
-    const response = await client.messages.create({
+    response = await client.messages.create({
       model,
       max_tokens: maxReplyTokens,
       system: systemPrompt,
       output_config: { effort },
       messages: [...turns.flatMap(turn => [{ role: "user", content: turn.prompt }, { role: "assistant", content: turn.reply }]), { role: "user", content: prompt }],
     });
-    const usage = { model: response.model, input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens };
-    if (response.stop_reason === "refusal") return { ...usage, status: "refused", reply: "這個問題我沒辦法回答，換個問題試試。" };
-    const text = response.content.filter(block => block.type === "text").map(block => block.text).join("").trim();
-    if (!text) throw new Error(`The model returned no text (${response.stop_reason})`);
-    return { ...usage, status: "done", reply: response.stop_reason === "max_tokens" ? text + "…" : text };
   } catch (error) {
     // Anything that is not an API error here means no usable credentials were found.
-    const unauthorised = error instanceof Anthropic.AuthenticationError;
-    const noCredentials = !(error instanceof Anthropic.APIError) && !/returned no text/.test(error.message);
-    throw Object.assign(error, { notReady: unauthorised || noCredentials });
+    if (error instanceof Anthropic.AuthenticationError || !(error instanceof Anthropic.APIError)) throw failure(error.message, "not_ready");
+    throw failure(error.message, error instanceof Anthropic.RateLimitError ? "busy" : undefined);
   }
+  const usage = { model: response.model, input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens };
+  if (response.stop_reason === "refusal") return { ...usage, status: "refused", reply: refusal };
+  return answer(response.content.filter(block => block.type === "text").map(block => block.text).join(""), response.stop_reason === "max_tokens", usage);
+}
+
+async function askGemini(turns, prompt, { model, effort, maxReplyTokens, systemPrompt }) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw failure("GEMINI_API_KEY is not set", "not_ready");
+  const said = (role, text) => ({ role, parts: [{ text }] });
+  const base = process.env.GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com";
+  const response = await fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+    signal: AbortSignal.timeout(45000),
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: [...turns.flatMap(turn => [said("user", turn.prompt), said("model", turn.reply)]), said("user", prompt)],
+      generationConfig: { maxOutputTokens: maxReplyTokens, thinkingConfig: { thinkingLevel: effort.toUpperCase() } },
+    }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const badKey = [401, 403].includes(response.status) || body.error?.details?.some(detail => detail.reason === "API_KEY_INVALID");
+    throw failure(`Gemini ${response.status}: ${body.error?.message ?? "no details"}`, badKey ? "not_ready" : response.status === 429 ? "busy" : undefined);
+  }
+  const { promptTokenCount = null, candidatesTokenCount = 0, thoughtsTokenCount = 0 } = body.usageMetadata ?? {};
+  const usage = { model: body.modelVersion ?? model, input_tokens: promptTokenCount, output_tokens: candidatesTokenCount + thoughtsTokenCount };
+  const candidate = body.candidates?.[0];
+  if (body.promptFeedback?.blockReason || ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"].includes(candidate?.finishReason)) {
+    return { ...usage, status: "refused", reply: refusal };
+  }
+  return answer((candidate?.content?.parts ?? []).filter(part => part.text && !part.thought).map(part => part.text).join(""), candidate?.finishReason === "MAX_TOKENS", usage);
 }

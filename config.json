@@ -2,7 +2,8 @@
   "ai": {
     "dailyLimit": 20,
     "dailyLimitAllUsers": 1000,
-    "model": "claude-haiku-5-5",
+    "provider": "claude",
+    "models": { "claude": "claude-haiku-5-5", "gemini": "gemini-3.5-flash-lite" },
     "effort": "low",
     "maxReplyTokens": 2000,
     "rememberedTurns": 10,

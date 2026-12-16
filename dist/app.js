@@ -345,7 +345,7 @@ async function askAi(text) {
     const body = await response.json();
     if (Number.isInteger(body.limit)) Object.assign(mine, { limit: body.limit, remaining: body.remaining, site_full: body.site_full });
     if (response.ok) mine.rows.push({ prompt, reply: body.reply });
-    else problem = { limit: "這則沒有送出。", not_ready: "AI 還沒設定好，請通知研究人員。" }[body.error] ?? "AI 沒有回覆，這次不算次數，請再試一次。";
+    else problem = { limit: "這則沒有送出。", not_ready: "AI 還沒設定好，請通知研究人員。", busy: "AI 現在太忙或額度用完了，這次不算次數，請晚點再試。" }[body.error] ?? "AI 沒有回覆，這次不算次數，請再試一次。";
   } catch {
     problem = "連線中斷，請再試一次。";
   }

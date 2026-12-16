@@ -159,7 +159,7 @@ async function chatWithAi(request, response) {
   } catch (error) {
     ai.finish(row.event_id, { status: "failed" });
     console.error("AI reply failed:", error.message);
-    return sendJson(response, { error: error.notReady ? "not_ready" : "failed", ...quota(row.user_id) }, error.notReady ? 503 : 502);
+    return sendJson(response, { error: error.reason ?? "failed", ...quota(row.user_id) }, error.reason ? 503 : 502);
   }
   ai.finish(row.event_id, answer);
   sendJson(response, { reply: answer.reply, ...quota(row.user_id) });
