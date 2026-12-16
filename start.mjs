@@ -72,7 +72,7 @@ const newer = database.prepare("SELECT rowid AS id, * FROM messages WHERE rowid 
 setInterval(() => {
   for (const row of newer.all(seen.last)) {
     seen = { last: row.id, total: seen.total + 1 };
-    console.log(`${new Date(row.sent_at).toLocaleTimeString("zh-TW", { hour12: false })}  用戶 ${row.user_id.slice(0, 8)}  影片 ${row.video_id}  傳給${names[row.recipient] ?? ""}（${row.source === "typed" ? "自己打" : "AI 第 " + row.suggestion_rank + " 句"}）：${row.motivation}`);
+    console.log(`${new Date(row.sent_at).toLocaleTimeString("zh-TW", { hour12: false })}  用戶 ${row.user_id.slice(0, 8)}  ${row.video_id ? "影片 " + row.video_id : "沒有影片"}  傳給${names[row.recipient] ?? ""}（${row.source === "typed" ? "自己打" : "AI 第 " + row.suggestion_rank + " 句"}）：${row.motivation}`);
   }
 }, 1000);
 

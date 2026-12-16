@@ -252,11 +252,11 @@ function renderChat() {
     bubble.textContent = row.motivation;
     receipt.className = "receipt";
     receipt.textContent = "已送出 ✓";
-    return row.video_id === rows[index - 1]?.video_id ? [bubble, receipt] : [clipCard(row.video_id), bubble, receipt];
+    return !row.video_id || row.video_id === rows[index - 1]?.video_id ? [bubble, receipt] : [clipCard(row.video_id), bubble, receipt];
   }));
   $("#preview").replaceChildren(...(shared && rows.at(-1)?.video_id !== shared ? [clipCard(shared)] : []));
-  $("#empty").textContent = shared ? "" : rows.length ? "要傳新訊息，請回到影片按「分享」。" : `還沒有傳給${name}的訊息。看到想分享的影片，按「分享」。`;
-  $("#compose").hidden = suggestions.hidden = !shared;
+  $("#empty").textContent = shared || rows.length ? "" : `和${name}說點什麼吧。想分享影片，就在看影片時按「分享」。`;
+  suggestions.hidden = !shared;
   syncComposer();
   thread.scrollTop = thread.scrollHeight;
 }
@@ -368,7 +368,7 @@ async function deliver() {
     await post("/messages", row);
   } catch {
     const retry = document.createElement("button");
-    feedback.textContent = `影片 ${row.video_id} 的訊息還沒存好。請確認伺服器仍在執行。`;
+    feedback.textContent = "這則訊息還沒存好。請確認伺服器仍在執行。";
     retry.type = "button";
     retry.textContent = "重試";
     retry.onclick = deliver;
@@ -384,7 +384,8 @@ async function deliver() {
   return true;
 }
 function sendMessage(text, row = null) {
-  if (!shared || pending || !text.trim()) return;
+  if (pending || !text.trim()) return;
+  if (row) suggestions.replaceChildren();     // one was chosen, so the three sentences go away
   pending = { event_id: newId(), user_id: userId, video_id: shared, motivation: text.trim(), source: row ? "suggested" : "typed",
     suggestion_rank: row?.rank ?? null, recipient: relation, goal_id: row?.goal_id ?? null, sentence_id: row?.sentence_id ?? null };
   sessionStorage.setItem("pendingMessage", JSON.stringify(pending));

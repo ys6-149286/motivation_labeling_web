@@ -49,7 +49,7 @@ TUNNEL_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 1. 上滑隨機播放下一支，下滑回到上一支。全部看過一輪才會重複。
 2. 按「分享」，選好友1 或好友2，會直接進入和對方的聊天視窗。
-3. 「聊天」分頁會直接顯示三句建議，點一句就送出，也可以自己輸入。
+3. 「聊天」分頁會直接顯示三句建議，點一句就送出，三句隨即消失；也可以自己輸入。沒有分享影片時，從右上角的訊息進去一樣能聊天。
 4. 「AI」分頁是一般的 AI 聊天，和影片、建議句無關。每個用戶一段對話，從哪個好友進去都一樣。
 5. 右上角的訊息圖示可看兩個好友的歷史紀錄。
 6. 左上角的 ID 可更換用戶，也能輸入影片編號直接前往。
@@ -94,7 +94,7 @@ TUNNEL_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 SELECT recipient, rank, motivation, text FROM v_video_motivation_sentence WHERE video_id = '334';
 ```
 
-`messages` 每送出一次新增一列：`event_id`、`video_id`、`user_id`、`motivation`（訊息內容）、`sent_at`、`source`（suggested 或 typed）、`suggestion_rank`、`recipient`、`goal_id`、`sentence_id`。前七欄和原版相同，用舊版收集的資料庫可以直接接著用。
+`messages` 每送出一次新增一列：`event_id`、`video_id`（沒有分享影片的訊息是空的）、`user_id`、`motivation`（訊息內容）、`sent_at`、`source`（suggested 或 typed）、`suggestion_rank`、`recipient`、`goal_id`、`sentence_id`。前七欄和原版相同，用舊版收集的資料庫可以直接接著用。
 
 `interactions` 記錄每次操作：`view`（看到哪支影片，依時間就是隨機出現的順序）、`share_open`、`recipient`（選了誰）、`ai_chat_open`（打開 AI 聊天；舊資料的 `ai_open` 是打開舊版會顯示三句的 AI 分頁）、`share_close`、喜歡和收藏。可以看出有人打開分享卻沒有送出，或看了 AI 句子後仍自己打。舊版的資料庫會自動升級，原有資料保留。
 

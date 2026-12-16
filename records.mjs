@@ -3,6 +3,19 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
 export const actionKinds = ["view", "share_open", "share_close", "recipient", "ai_open", "ai_chat_open", "like", "unlike", "save", "unsave"];
+// video_id is empty for a message written without sharing a video.
+const messagesTable = `CREATE TABLE IF NOT EXISTS messages (
+      event_id TEXT PRIMARY KEY NOT NULL,
+      video_id TEXT,
+      motivation TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      sent_at TEXT NOT NULL,
+      source TEXT NOT NULL CHECK (source IN ('suggested', 'typed')),
+      suggestion_rank INTEGER, recipient TEXT, goal_id INTEGER, sentence_id INTEGER,
+      CHECK ((source = 'typed' AND suggestion_rank IS NULL) OR
+             (source = 'suggested' AND suggestion_rank IS NOT NULL AND suggestion_rank BETWEEN 1 AND 3)),
+      CHECK (source = 'typed' OR video_id IS NOT NULL)
+    );`;
 const interactionsTable = `CREATE TABLE IF NOT EXISTS interactions (
       event_id TEXT PRIMARY KEY NOT NULL,
       video_id TEXT NOT NULL,
@@ -39,17 +52,7 @@ export function openRecords(path) {
   db.exec(`
     PRAGMA busy_timeout = 5000;
     PRAGMA synchronous = FULL;
-    CREATE TABLE IF NOT EXISTS messages (
-      event_id TEXT PRIMARY KEY NOT NULL,
-      video_id TEXT NOT NULL,
-      motivation TEXT NOT NULL,
-      user_id TEXT NOT NULL,
-      sent_at TEXT NOT NULL,
-      source TEXT NOT NULL CHECK (source IN ('suggested', 'typed')),
-      suggestion_rank INTEGER,
-      CHECK ((source = 'typed' AND suggestion_rank IS NULL) OR
-             (source = 'suggested' AND suggestion_rank IS NOT NULL AND suggestion_rank BETWEEN 1 AND 3))
-    );
+    ${messagesTable}
     ${interactionsTable}
     ${aiChatsTable}
   `);
@@ -57,6 +60,16 @@ export function openRecords(path) {
   const existing = new Set(db.prepare("PRAGMA table_info(messages)").all().map(column => column.name));
   for (const [name, type] of [["recipient", "TEXT"], ["goal_id", "INTEGER"], ["sentence_id", "INTEGER"]]) {
     if (!existing.has(name)) db.exec(`ALTER TABLE messages ADD COLUMN ${name} ${type}`);
+  }
+  // Messages once always had a video. Copy an older table into one that accepts messages without.
+  if (db.prepare("PRAGMA table_info(messages)").all().find(column => column.name === "video_id").notnull) {
+    const columns = "event_id, video_id, motivation, user_id, sent_at, source, suggestion_rank, recipient, goal_id, sentence_id";
+    db.exec(`BEGIN IMMEDIATE;
+      ALTER TABLE messages RENAME TO messages_old;
+      ${messagesTable}
+      INSERT INTO messages (${columns}) SELECT ${columns} FROM messages_old ORDER BY rowid;
+      DROP TABLE messages_old;
+      COMMIT;`);
   }
   // The list of allowed actions has grown. Copy an older table into one that accepts the new ones.
   const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'interactions'").get();
@@ -74,7 +87,7 @@ export function openRecords(path) {
   const find = db.prepare("SELECT * FROM messages WHERE event_id = ?");
 
   function save(row, merging = false) {
-    const result = insert.run(row.event_id, row.video_id, row.motivation, row.user_id,
+    const result = insert.run(row.event_id, row.video_id ?? null, row.motivation, row.user_id,
       row.sent_at, row.source, row.suggestion_rank, row.recipient ?? null, row.goal_id ?? null, row.sentence_id ?? null);
     if (result.changes) return true;
     const saved = find.get(row.event_id);

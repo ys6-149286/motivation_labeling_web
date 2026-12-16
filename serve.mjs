@@ -188,15 +188,17 @@ async function recordMessage(request, response) {
     : row?.source === "typed" && row.suggestion_rank === null;
   if (!validRank || typeof row.event_id !== "string" ||
       !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(row.event_id) ||
-      typeof row.video_id !== "string" || !/^\d{1,128}$/.test(row.video_id) ||
+      !(typeof row.video_id === "string" ? /^\d{1,128}$/.test(row.video_id) : row.video_id === null && row.source === "typed") ||
       typeof row.user_id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(row.user_id) ||
       typeof row.motivation !== "string" || !row.motivation.trim() || row.motivation.length > 2000 ||
       ![...friends, ...earlierRecipients].includes(row.recipient) ||
       ![row.goal_id, row.sentence_id].every(id => id === null || Number.isInteger(id))) {
     return response.writeHead(400).end();
   }
-  const file = await lstat(join(sfvDirectory, row.video_id + ".mp4")).catch(() => null);
-  if (!file?.isFile()) return response.writeHead(404).end();
+  if (row.video_id !== null) {
+    const file = await lstat(join(sfvDirectory, row.video_id + ".mp4")).catch(() => null);
+    if (!file?.isFile()) return response.writeHead(404).end();
+  }
   try {
     const added = save({ ...row, sent_at: new Date().toISOString() });
     response.writeHead(added ? 201 : 200).end();
@@ -297,7 +299,8 @@ createServer(async (request, response) => {
     "Accept-Ranges": "bytes",
     "Content-Type": contentTypes[source ? "mp4" : match[1]],
     "Content-Length": info.size,
-    ...(key && { "Cache-Control": "private, max-age=3600" }),
+    // The page itself is fetched every time, so an update reaches everyone at once. Videos may be kept for an hour.
+    "Cache-Control": source || ["mp4", "jpg"].includes(match[1]) ? "private, max-age=3600" : "private, no-cache",
   };
   let start = 0;
   let end = info.size - 1;
