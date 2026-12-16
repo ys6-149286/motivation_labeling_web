@@ -11,7 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
 
 const here = import.meta.dirname, firstPort = Number(process.env.PORT ?? 8771);
-const videos = process.env.SFV_DIRECTORY ?? join(homedir(), "Downloads", "SFV");
+const videos = process.env.SFV_DIRECTORY ?? join(here, "..", "SFV2");
 const records = join(here, "data", "records.sqlite"), linkFile = join(here, "link.txt");
 const has = name => !spawnSync("which", [name]).status;
 const envFile = join(here, ".env");

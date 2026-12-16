@@ -7,7 +7,7 @@ import { homedir, networkInterfaces } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { createReadStream, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { lstat, readdir, stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
@@ -196,7 +196,7 @@ async function recordMessage(request, response) {
     return response.writeHead(400).end();
   }
   if (row.video_id !== null) {
-    const file = await lstat(join(sfvDirectory, row.video_id + ".mp4")).catch(() => null);
+    const file = await stat(join(sfvDirectory, row.video_id + ".mp4")).catch(() => null);
     if (!file?.isFile()) return response.writeHead(404).end();
   }
   try {
@@ -245,8 +245,10 @@ createServer(async (request, response) => {
   if (path === "/clips.json" && request.method === "GET") {
     try {
       const entries = await readdir(sfvDirectory, { withFileTypes: true });
-      const filenames = entries.filter((entry) => entry.isFile() && filenamePattern.test(entry.name))
-        .map((entry) => entry.name)
+      // SFV2 holds symbolic links to the originals that needed no conversion, so follow links and skip broken ones.
+      const usable = await Promise.all(entries.filter((entry) => filenamePattern.test(entry.name)).map(async (entry) =>
+        entry.isFile() || (entry.isSymbolicLink() && (await stat(join(sfvDirectory, entry.name)).catch(() => null))?.isFile()) ? entry.name : null));
+      const filenames = usable.filter(Boolean)
         .sort((a, b) => a.localeCompare(b, "en", { numeric: true }) || a.localeCompare(b));
       response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
         .end(JSON.stringify(filenames));
@@ -260,7 +262,7 @@ createServer(async (request, response) => {
   if (cover && request.method === "GET") {
     try {
       const file = join(sfvDirectory, cover[1]);
-      if (!(await lstat(file)).isFile()) {
+      if (!(await stat(file)).isFile()) {
         response.writeHead(404).end();
         return;
       }
@@ -289,7 +291,7 @@ createServer(async (request, response) => {
   }
 
   const file = source ? join(sfvDirectory, source[1]) : new URL(`./dist${path}`, import.meta.url);
-  const info = await (source ? lstat(file) : stat(file)).catch(() => null);
+  const info = await stat(file).catch(() => null);
   if (!info?.isFile()) {
     response.writeHead(404).end();
     return;

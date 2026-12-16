@@ -4,7 +4,7 @@
 
 ```sh
 npm ci
-node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/test.sqlite --lan
+node serve.mjs 8771 --video-dir ../SFV2 --db data/test.sqlite --lan
 ```
 
 電腦開啟 http://127.0.0.1:8771/ 。影片檔名需為「數字.mp4」。按 Ctrl+C 停止。
@@ -20,7 +20,7 @@ node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/test.sqlite --lan
 先安裝一次 `brew install cloudflared`，再按兩下 `start.command`（或在終端機執行 `./start.command`）。終端機會顯示兩個網址：一個給這台 Mac，一個給別人的手機。按 Ctrl+C 停止。
 
 - 預設用連接埠 8771，被占用就自動往下找（8772、8773…）。
-- 影片讀取 `~/Downloads/SFV`，紀錄寫入 `data/records.sqlite`，重新啟動後會接著寫。收到的訊息會即時顯示在終端機。
+- 影片讀取旁邊的 `../SFV2`（H.264 轉檔，加上指向 `~/Downloads/SFV` 原檔的連結），紀錄寫入 `data/records.sqlite`，重新啟動後會接著寫。收到的訊息會即時顯示在終端機。
 - 預設每次啟動都會換新的網址和 key；要固定不變，見下方「固定網址」。對外網址也存在 `link.txt`（停止時刪除，不會提交到 repo）。
 - 拿到完整網址的人都能看到影片和聊天紀錄，只傳給要測試的人。同一支手機 24 小時內不用再輸入 key。
 - 對外網址只限台灣的 IP 連入（依 Cloudflare 判斷的國家，對應 `serve.mjs` 的 `--country TW`）。使用國外 VPN、iCloud 私密轉送或國外門號漫遊的人可能會被擋下。
