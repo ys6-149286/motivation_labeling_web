@@ -51,13 +51,14 @@ node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/test.sqlite --lan
 | 欄位 | 意思 |
 |---|---|
 | `dailyLimit` | 每個用戶 ID 每天能問幾次，台灣時間午夜重算。AI 沒有成功回覆的不算 |
+| `dailyLimitAllUsers` | 所有用戶合計每天能問幾次，用來限制花費 |
 | `model` | 使用的模型 |
 | `effort` | 思考程度，`low` 最快最省 |
 | `maxReplyTokens` | 單次回覆上限（含思考） |
 | `rememberedTurns` | 每次帶給 AI 的前幾輪對話，越多越貴 |
 | `systemPrompt` | 給 AI 的固定指示 |
 
-次數依用戶 ID 計算，換 ID 就會重新計算，所以請在 Claude Console 另外設定花費上限。要換成別家的 AI，只需要改 `ai.mjs`。
+兩種次數都由伺服器檢查，用完就不會呼叫 AI。`dailyLimit` 依用戶 ID 計算，換 ID 會重新計算，但仍受 `dailyLimitAllUsers` 限制。建議在 Claude Console 另外設定花費上限。要換成別家的 AI，只需要改 `ai.mjs`。
 
 ## 資料庫
 

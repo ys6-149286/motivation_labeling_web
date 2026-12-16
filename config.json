@@ -1,6 +1,7 @@
 {
   "ai": {
     "dailyLimit": 20,
+    "dailyLimitAllUsers": 600,
     "model": "claude-haiku-5-5",
     "effort": "low",
     "maxReplyTokens": 2000,

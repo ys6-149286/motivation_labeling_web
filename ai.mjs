@@ -8,7 +8,7 @@ let settings = parseSettings();     // a broken config.json stops the server at 
 
 function parseSettings() {
   const { ai } = JSON.parse(readFileSync(configPath, "utf8"));
-  for (const name of ["dailyLimit", "maxReplyTokens", "rememberedTurns"]) {
+  for (const name of ["dailyLimit", "dailyLimitAllUsers", "maxReplyTokens", "rememberedTurns"]) {
     if (!Number.isInteger(ai[name]) || ai[name] < 0) throw new Error(`config.json: ai.${name} must be a whole number, 0 or more`);
   }
   for (const name of ["model", "effort", "systemPrompt"]) {

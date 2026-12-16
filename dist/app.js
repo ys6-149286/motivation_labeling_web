@@ -24,7 +24,7 @@ let messages = [];
 let pending = JSON.parse(sessionStorage.getItem("pendingMessage") || "null");
 let userId = pending?.user_id ?? localStorage.getItem("participant") ?? newId();
 let ticket = 0;
-const emptyAi = () => ({ rows: [], limit: null, remaining: null, asking: null });
+const emptyAi = () => ({ rows: [], limit: null, remaining: null, site_full: false, asking: null });
 let ai = emptyAi();
 const marks = new Set();       // likes and saves in this tab: "user|video|kind"
 
@@ -309,7 +309,7 @@ function renderAi() {
   $("#ai-history").replaceChildren(...ai.rows.flatMap(row => [bubble(row.prompt), bubble(row.reply, "reply")]),
     ...(ai.asking ? [bubble(ai.asking), bubble("思考中…", "reply waiting")] : []));
   $("#ai-empty").textContent = ai.rows.length || ai.asking ? "" : "想問什麼都可以。這裡的對話不會傳給好友。";
-  $("#ai-quota").textContent = ai.remaining === null ? "" : ai.remaining ? `今天還能問 ${ai.remaining} 次` : `今天的 ${ai.limit} 次已經用完，明天再來。`;
+  $("#ai-quota").textContent = ai.remaining === null ? "" : ai.remaining ? `今天還能問 ${ai.remaining} 次` : ai.site_full ? "今天大家的 AI 次數已經用完，明天再來。" : `今天的 ${ai.limit} 次已經用完，明天再來。`;
   syncAi();
   aiThread.scrollTop = aiThread.scrollHeight;
 }
@@ -343,9 +343,9 @@ async function askAi(text) {
     const response = await fetch("/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(75000),
       body: JSON.stringify({ event_id: newId(), user_id: userId, prompt, video_id: shared, recipient: relation }) });
     const body = await response.json();
-    if (Number.isInteger(body.limit)) Object.assign(mine, { limit: body.limit, remaining: body.remaining });
+    if (Number.isInteger(body.limit)) Object.assign(mine, { limit: body.limit, remaining: body.remaining, site_full: body.site_full });
     if (response.ok) mine.rows.push({ prompt, reply: body.reply });
-    else problem = { limit: "今天的次數已經用完。", not_ready: "AI 還沒設定好，請通知研究人員。" }[body.error] ?? "AI 沒有回覆，這次不算次數，請再試一次。";
+    else problem = { limit: "這則沒有送出。", not_ready: "AI 還沒設定好，請通知研究人員。" }[body.error] ?? "AI 沒有回覆，這次不算次數，請再試一次。";
   } catch {
     problem = "連線中斷，請再試一次。";
   }

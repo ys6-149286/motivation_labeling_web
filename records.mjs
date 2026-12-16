@@ -24,7 +24,8 @@ const aiChatsTable = `CREATE TABLE IF NOT EXISTS ai_chats (
       video_id TEXT, recipient TEXT,
       model TEXT, input_tokens INTEGER, output_tokens INTEGER
     );
-    CREATE INDEX IF NOT EXISTS ai_chats_user ON ai_chats(user_id, asked_at);`;
+    CREATE INDEX IF NOT EXISTS ai_chats_user ON ai_chats(user_id, asked_at);
+    CREATE INDEX IF NOT EXISTS ai_chats_day ON ai_chats(asked_at);`;
 
 // Days start at midnight in Taiwan.
 export function startOfToday(now = Date.now()) {
@@ -89,9 +90,10 @@ export function openRecords(path) {
   const act = row => insertAction.run(row.event_id, row.video_id, row.user_id, row.kind, row.recipient ?? null, row.created_at).changes > 0;
   const list = db.prepare("SELECT * FROM messages WHERE user_id = ? ORDER BY sent_at, rowid");
 
-  // A question counts towards the daily limit unless it failed. Counting and saving happen in one step, so two
+  // A question counts towards both daily limits unless it failed. Counting and saving happen in one step, so two
   // questions sent at once cannot both take the last place.
   const countAi = db.prepare("SELECT count(*) AS used FROM ai_chats WHERE user_id = ? AND asked_at >= ? AND status <> 'failed'");
+  const countAllAi = db.prepare("SELECT count(*) AS used FROM ai_chats WHERE asked_at >= ? AND status <> 'failed'");
   const addQuestion = db.prepare(`INSERT INTO ai_chats (event_id, user_id, prompt, status, asked_at, video_id, recipient)
     VALUES (?, ?, ?, 'pending', ?, ?, ?)`);
   const finishQuestion = db.prepare(`UPDATE ai_chats SET status = ?, reply = ?, replied_at = ?, model = ?, input_tokens = ?, output_tokens = ?
@@ -103,8 +105,9 @@ export function openRecords(path) {
   const ai = {
     find: eventId => db.prepare("SELECT * FROM ai_chats WHERE event_id = ?").get(eventId),
     used: userId => countAi.get(userId, startOfToday()).used,
-    ask(row, limit) {
-      if (ai.used(row.user_id) >= limit) return false;
+    usedByAll: () => countAllAi.get(startOfToday()).used,
+    ask(row, { dailyLimit, dailyLimitAllUsers }) {
+      if (ai.used(row.user_id) >= dailyLimit || ai.usedByAll() >= dailyLimitAllUsers) return false;
       addQuestion.run(row.event_id, row.user_id, row.prompt, new Date().toISOString(), row.video_id ?? null, row.recipient ?? null);
       return true;
     },

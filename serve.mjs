@@ -128,8 +128,9 @@ function sendJson(response, body, code = 200) {
 console.log("Experiment database:", dbPath);
 
 const quota = userId => {
-  const { dailyLimit } = aiSettings();
-  return { limit: dailyLimit, remaining: Math.max(0, dailyLimit - ai.used(userId)) };
+  const { dailyLimit, dailyLimitAllUsers } = aiSettings();
+  const own = Math.max(0, dailyLimit - ai.used(userId)), everyone = Math.max(0, dailyLimitAllUsers - ai.usedByAll());
+  return { limit: dailyLimit, remaining: Math.min(own, everyone), site_full: own > 0 && everyone === 0 };
 };
 async function chatWithAi(request, response) {
   if (request.headers["content-type"] !== "application/json" || !sameOrigin(request)) return response.writeHead(403).end();
@@ -139,7 +140,7 @@ async function chatWithAi(request, response) {
       !(row.video_id == null || /^\d{1,128}$/.test(row.video_id)) || !(row.recipient == null || friends.includes(row.recipient))) return response.writeHead(400).end();
   if (ai.find(row.event_id)) return response.writeHead(409).end();
   const settings = aiSettings(), turns = ai.recent(row.user_id, settings.rememberedTurns);
-  if (!ai.ask({ ...row, prompt }, settings.dailyLimit)) return sendJson(response, { error: "limit", ...quota(row.user_id) }, 429);
+  if (!ai.ask({ ...row, prompt }, settings)) return sendJson(response, { error: "limit", ...quota(row.user_id) }, 429);
   let answer;
   try {
     answer = await askAi(turns, prompt, settings);
