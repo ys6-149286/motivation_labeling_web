@@ -1,22 +1,28 @@
-# Relay：按分享才出現動機句子
+# Relay：手機版短影音分享實驗
 
 需要 Node.js 24 以上和 FFmpeg，沒有 npm 套件。
 
 ```sh
-node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/test.sqlite
+node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/test.sqlite --lan
 ```
 
-開啟 http://127.0.0.1:8771/ 。影片檔名需為「數字.mp4」。按 Ctrl+C 停止。
+電腦開啟 http://127.0.0.1:8771/ 。影片檔名需為「數字.mp4」。按 Ctrl+C 停止。
+
+## 用手機開
+
+手機和電腦連同一個 Wi-Fi，開啟終端機顯示的「Phone on the same Wi-Fi」網址。macOS 詢問是否允許連入時請選允許。
+
+`--lan` 會讓同一個網路的人都能開啟網頁、影片，並用 ID 查到聊天紀錄，請只在信任的網路使用。不加 `--lan` 就只有這台電腦能開。
 
 ## 操作
 
-1. 左側播放影片，右側是聊天紀錄。一開始沒有推薦句。
-2. 按「分享」才會出現三句。上方可切換伴侶、家人、朋友，句子會換口氣。
-3. 點一句就送出，也可以自己寫一句。再按一次「分享」會收起。
-4. 換影片後推薦句會自動收起。點聊天中的影片截圖可重播。
-5. 右上角可換用戶 ID。歷史紀錄從 SQLite 讀回，關掉分頁後仍在。
+1. 上滑隨機播放下一支，下滑回到上一支。全部看過一輪才會重複。
+2. 按「分享」，選伴侶、好友或家人，會直接進入和對方的聊天視窗。
+3. 在「聊天」分頁可以自己輸入。切到「AI」分頁會自動出現三句，點一句就送出並回到「聊天」。
+4. 右上角的訊息圖示可看三個人的歷史紀錄。
+5. 左上角的 ID 可更換用戶，也能輸入影片編號直接前往。
 
-鍵盤上下鍵換影片，空白鍵播放或暫停。
+影片一開始是靜音，按「開聲音」後會一直保持。電腦上可用滾輪、上下鍵和空白鍵。
 
 ## 資料庫
 
@@ -35,6 +41,6 @@ SELECT recipient, rank, motivation, text FROM v_video_motivation_sentence WHERE 
 
 `messages` 每送出一次新增一列：`event_id`、`video_id`、`user_id`、`motivation`（訊息內容）、`sent_at`、`source`（suggested 或 typed）、`suggestion_rank`、`recipient`、`goal_id`、`sentence_id`。前七欄和原版相同，用舊版收集的資料庫可以直接接著用。
 
-`interactions` 記錄分享面板開關、換對象、喜歡和收藏，可以看出有人打開分享卻沒有送出。
+`interactions` 記錄每次操作：`view`（看到哪支影片，依時間就是隨機出現的順序）、`share_open`、`recipient`（選了誰）、`ai_open`（打開 AI 分頁）、`share_close`、喜歡和收藏。可以看出有人打開分享卻沒有送出，或看了 AI 句子後仍自己打。舊版的資料庫會自動升級，原有資料保留。
 
 合併多台電腦的資料：`node merge.mjs data/combined.sqlite data/A.sqlite data/B.sqlite`

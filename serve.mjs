@@ -1,8 +1,8 @@
-import { openRecords } from "./records.mjs";
+import { actionKinds, openRecords } from "./records.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
-import { homedir } from "node:os";
+import { homedir, networkInterfaces } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { createReadStream } from "node:fs";
@@ -15,11 +15,12 @@ const { values, positionals } = parseArgs({
     db: { type: "string" },
     "video-dir": { type: "string" },
     "motivation-db": { type: "string" },
+    lan: { type: "boolean" },
     help: { type: "boolean", short: "h" },
   },
 });
 
-const usage = "Usage: node serve.mjs [port] [--video-dir /path/to/videos] [--db /path/to/messages.sqlite] [--motivation-db /path/to/motivation.sqlite]";
+const usage = "Usage: node serve.mjs [port] [--video-dir /path/to/videos] [--db /path/to/messages.sqlite] [--motivation-db /path/to/motivation.sqlite] [--lan]";
 if (values.help) {
   console.log(usage);
   process.exit(0);
@@ -74,7 +75,7 @@ async function recordAction(request, response) {
       request.headers.origin !== `http://${request.headers.host}`) return response.writeHead(403).end();
   const row = await readJson(request).catch(() => null);
   if (!uuid.test(row?.event_id) || !/^\d{1,128}$/.test(row.video_id) || !userPattern.test(row.user_id) ||
-      !["share_open", "share_close", "recipient", "like", "unlike", "save", "unsave"].includes(row.kind) ||
+      !actionKinds.includes(row.kind) ||
       !(row.recipient == null || relations.includes(row.recipient))) return response.writeHead(400).end();
   try {
     response.writeHead(act({ ...row, created_at: new Date().toISOString() }) ? 201 : 200).end();
@@ -191,7 +192,7 @@ createServer(async (request, response) => {
         response.writeHead(404).end();
         return;
       }
-      response.writeHead(200, { "Content-Type": "image/jpeg" }).end(stdout);
+      response.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" }).end(stdout);
     } catch {
       response.writeHead(404).end();
     }
@@ -246,6 +247,12 @@ createServer(async (request, response) => {
   stream.on("error", () => response.destroy());
   response.on("close", () => stream.destroy());
   stream.pipe(response);
-}).listen(port, "127.0.0.1", function () {
-  console.log(`http://127.0.0.1:${this.address().port}/`);
+}).listen(port, values.lan ? "0.0.0.0" : "127.0.0.1", function () {
+  const { port: open } = this.address();
+  console.log(`http://127.0.0.1:${open}/`);
+  if (!values.lan) return;
+  for (const { address, family, internal } of Object.values(networkInterfaces()).flat()) {
+    if (family === "IPv4" && !internal) console.log(`Phone on the same Wi-Fi: http://${address}:${open}/`);
+  }
+  console.log("Anyone on this network can open the page, the videos and chat histories. Use a network you trust.");
 });

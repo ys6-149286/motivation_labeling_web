@@ -1,105 +1,287 @@
 const $ = selector => document.querySelector(selector);
-const player = $("#player"), timeline = $("#timeline"), thread = $("#thread"), draft = $("#message"), feedback = $("#feedback"), status = $("#status");
-const composer = $("#composer"), suggestions = $("#suggestions"), historyList = $("#history"), preview = $("#preview"), replay = $("#replay");
-const replayPlayer = replay.querySelector("video");
-const tabs = [...document.querySelectorAll("[data-relation]")];
-const labels = { partner: "伴侶", family: "家人", friend: "朋友" };
+const feed = $("#feed"), player = $("#player"), timeline = $("#timeline"), status = $("#status");
+const thread = $("#thread"), draft = $("#message"), feedback = $("#feedback"), suggestions = $("#suggestions");
+const people = { partner: ["伴侶", "伴"], friend: ["好友", "友"], family: ["家人", "家"] };
 
-let filenames = [];
-let current = 0;
-let sharing = false;                 // suggestions exist on screen only while this is true
-let relation = sessionStorage.getItem("recipient") ?? "friend";
-let messages = [];                   // everything this user has sent, read from the local database
+// crypto.randomUUID is missing when a phone opens the page over plain http on the local network.
+function newId() {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = b[6] & 15 | 64;
+  b[8] = b[8] & 63 | 128;
+  return [...b].map((n, i) => ([4, 6, 8, 10].includes(i) ? "-" : "") + n.toString(16).padStart(2, "0")).join("");
+}
+
+let clips = [];                // every video number in the folder
+let queue = [];                // shuffled videos not shown yet in this round
+let order = [];                // videos in the order this person meets them; one slide each
+let current = -1;
+let screen = "feed";
+let shared = null;             // the video being shared; null when a chat is opened from the message list
+let relation = "friend";
+let tab = "talk";
+let messages = [];
 let pending = JSON.parse(sessionStorage.getItem("pendingMessage") || "null");
-let userId = pending?.user_id ?? sessionStorage.getItem("participant") ?? crypto.randomUUID();
-let request = 0;
-const marks = new Set();             // likes and saves in this tab: "user|video|kind"
+let userId = pending?.user_id ?? localStorage.getItem("participant") ?? newId();
+let ticket = 0;
+const marks = new Set();       // likes and saves in this tab: "user|video|kind"
 
-const videoId = () => filenames[current]?.slice(0, -4);
+const video = () => order[current];
 const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) })
   .then(response => { if (!response.ok) throw new Error(String(response.status)); });
-const act = kind => post("/actions", { event_id: crypto.randomUUID(), user_id: userId, video_id: videoId(), kind, recipient: kind.startsWith("share") || kind === "recipient" ? relation : null })
-  .catch(() => { status.textContent = "這次操作沒有記錄到，請確認伺服器仍在執行。"; });
+const act = (kind, id = video(), recipient = null) => post("/actions", { event_id: newId(), user_id: userId, video_id: id, kind, recipient })
+  .catch(() => { status.textContent = "操作沒有記錄到，請確認伺服器仍在執行。"; });
 
-/* ---------- player ---------- */
-const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
-function syncTimeline() {
-  timeline.value = player.currentTime;
-  timeline.style.setProperty("--played", `${player.duration ? player.currentTime / player.duration * 100 : 0}%`);
-  $("#elapsed").textContent = clock(player.currentTime);
+/* ---------- feed: swipe up for a random video, down for the previous one ---------- */
+function randomClip() {
+  if (!queue.length) {
+    queue = [...clips];
+    for (let i = queue.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [queue[i], queue[j]] = [queue[j], queue[i]];
+    }
+    if (queue.length > 1 && queue.at(-1) === order.at(-1)) queue.unshift(queue.pop());
+  }
+  return queue.pop();
 }
-player.onloadedmetadata = () => { timeline.max = player.duration; timeline.disabled = false; syncTimeline(); };
-player.ontimeupdate = syncTimeline;
-timeline.oninput = () => { player.currentTime = timeline.valueAsNumber; syncTimeline(); };
-const toggle = () => player.paused ? player.play().catch(() => {}) : player.pause();
-$("#toggle").onclick = player.onclick = toggle;
-player.onplay = player.onpause = () => {
-  $(".stage").classList.toggle("paused", player.paused);
-  $("#toggle").setAttribute("aria-label", player.paused ? "播放" : "暫停");
-};
-player.onerror = () => { if (player.getAttribute("src")) status.textContent = `${filenames[current]} 無法播放，可能是瀏覽器不支援這個影片格式。`; };
-$("#sound").onclick = () => { player.muted = !player.muted; syncSound(); };
-function syncSound() {
-  $("#sound").setAttribute("aria-pressed", String(!player.muted));
-  $("#sound span").textContent = player.muted ? "靜音" : "聲音";
+function makeSlide(id) {
+  const slide = document.createElement("section"), cover = document.createElement("img");
+  slide.className = "slide";
+  cover.alt = "";
+  cover.src = `/covers/${id}.mp4`;
+  cover.onerror = () => cover.remove();
+  slide.append(cover);
+  return slide;
 }
-
-function showClip(index, play = false) {
-  if (pending || !filenames[index]) return;
-  closeShare(false);
+function extend() {
+  while (order.length < current + 3) {
+    const id = randomClip();
+    order.push(id);
+    feed.append(makeSlide(id));
+  }
+}
+function play() {
+  return player.play().catch(error => {
+    if (error.name !== "NotAllowedError" || player.muted) return;
+    player.muted = true;             // the browser wants a tap before it allows sound
+    syncSound();
+    return player.play().catch(() => {});
+  });
+}
+function settle() {
+  const index = Math.round(feed.scrollTop / feed.clientHeight);
+  if (index === current || !order[index]) return;
   current = index;
-  draft.value = "";
-  status.textContent = feedback.textContent = "";
-  player.poster = `/covers/${filenames[index]}`;
-  player.src = `/sfv/${filenames[index]}`;
+  status.textContent = "";
+  player.pause();
   timeline.disabled = true;
   timeline.max = 0;
-  syncTimeline();
-  $(".stage").classList.add("paused");
-  $("#filename").value = videoId();
-  $("#position").textContent = `影片 ${videoId()}`;
-  for (const kind of ["like", "save"]) $("#" + kind).setAttribute("aria-pressed", String(marks.has(`${userId}|${videoId()}|${kind}`)));
-  updateControls();
-  if (play) player.play().catch(() => {});
+  feed.children[index].append(player);
+  player.src = `/sfv/${video()}.mp4`;
+  syncTime();
+  if (screen === "feed") play();
+  $("#position").textContent = `影片 ${video()}`;
+  syncMarks();
+  extend();
+  act("view");
 }
-$("#previous").onclick = () => showClip(current - 1, true);
-$("#next").onclick = () => showClip(current + 1, true);
+let timer;
+feed.addEventListener("scroll", () => { clearTimeout(timer); timer = setTimeout(settle, 90); }, { passive: true });
+feed.addEventListener("scrollend", settle);
+new ResizeObserver(() => { if (current >= 0) feed.scrollTop = current * feed.clientHeight; }).observe(feed);
+const move = step => feed.scrollTo({ top: Math.max(0, current + step) * feed.clientHeight, behavior: "smooth" });
+
+// Left alone, the browser springs back unless half the screen was covered or the flick was fast. Any clear swipe moves one video.
+let drag;
+feed.addEventListener("touchstart", event => {
+  const y = event.touches[0].clientY;
+  drag = event.touches.length === 1 ? { from: Math.round(feed.scrollTop / feed.clientHeight), y, trail: [[event.timeStamp, y]] } : null;
+}, { passive: true });
+feed.addEventListener("touchmove", event => {
+  if (!drag) return;
+  drag.trail.push([event.timeStamp, event.touches[0].clientY]);
+  if (drag.trail.length > 6) drag.trail.shift();
+}, { passive: true });
+feed.addEventListener("touchend", event => {
+  if (!drag) return;
+  const { from, y, trail } = drag, [time, start] = trail[0], last = trail.at(-1)[1], moved = y - last;
+  const speed = Math.abs(last - start) / Math.max(1, event.timeStamp - time);
+  drag = null;
+  if (Math.abs(moved) < (speed > .3 ? 30 : feed.clientHeight * .12)) return;
+  feed.scrollTo({ top: Math.max(0, from + Math.sign(moved)) * feed.clientHeight, behavior: "smooth" });
+}, { passive: true });
+
+const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+function syncTime() {
+  timeline.value = player.currentTime;
+  timeline.style.setProperty("--played", `${player.duration ? player.currentTime / player.duration * 100 : 0}%`);
+  $("#elapsed").textContent = player.duration ? `${clock(player.currentTime)} / ${clock(player.duration)}` : "";
+}
+player.onloadedmetadata = () => { timeline.max = player.duration; timeline.disabled = false; syncTime(); };
+player.ontimeupdate = syncTime;
+player.onplay = player.onpause = () => $("#home").classList.toggle("paused", player.paused);
+player.onerror = () => { if (player.getAttribute("src")) status.textContent = `這台裝置無法播放影片 ${video()}，請往上滑看下一支。`; };
+timeline.oninput = () => { player.currentTime = timeline.valueAsNumber; syncTime(); };
+feed.onclick = () => player.paused ? play() : player.pause();
+function syncSound() {
+  $("#sound").setAttribute("aria-pressed", String(!player.muted));
+  $("#sound span").textContent = player.muted ? "開聲音" : "靜音";
+}
+$("#sound").onclick = () => { player.muted = !player.muted; syncSound(); play(); };
+function syncMarks() {
+  for (const kind of ["like", "save"]) $("#" + kind).setAttribute("aria-pressed", String(marks.has(`${userId}|${video()}|${kind}`)));
+}
 for (const kind of ["like", "save"]) {
-  $("#" + kind).onclick = event => {
-    const key = `${userId}|${videoId()}|${kind}`, on = !marks.has(key);
+  $("#" + kind).onclick = () => {
+    const key = `${userId}|${video()}|${kind}`, on = !marks.has(key);
     on ? marks.add(key) : marks.delete(key);
-    event.currentTarget.setAttribute("aria-pressed", String(on));
+    syncMarks();
     act((on ? "" : "un") + kind);
   };
 }
-$("#clip-search").onsubmit = event => {
-  event.preventDefault();
-  const query = $("#filename").value.trim().replace(/\.mp4$/i, "");
-  const index = filenames.indexOf(query + ".mp4");
-  if (index < 0) {
-    status.textContent = `找不到影片 ${query}。`;
-    $("#filename").value = videoId();
-  } else showClip(index, true);
-};
 document.addEventListener("keydown", event => {
-  if (event.target.closest("input, textarea, button, dialog")) return;
-  if (event.key === "ArrowDown") showClip(current + 1, true);
-  else if (event.key === "ArrowUp") showClip(current - 1, true);
-  else if (event.key === " ") toggle();
+  if (screen !== "feed" || document.querySelector("dialog[open]") || event.target.closest("input, textarea, button")) return;
+  if (event.key === "ArrowDown") move(1);
+  else if (event.key === "ArrowUp") move(-1);
+  else if (event.key === " ") feed.click();
   else return;
   event.preventDefault();
 });
 
-/* ---------- share: the only way to open the sentences ---------- */
-async function loadSuggestions() {
-  const ticket = ++request, video = videoId();
-  $("#choices-title").textContent = `傳給${labels[relation]}，點一句就送出`;
+/* ---------- screens. The phone's back gesture closes them one by one ---------- */
+function render(next) {
+  const before = screen;
+  screen = next;
+  for (const name of ["sheet", "inbox", "chat"]) $("#" + name).hidden = name !== next;
+  $("#home").inert = next !== "feed";
+  if (next === "feed") {
+    if (shared) act("share_close", shared, before === "chat" ? relation : null);
+    shared = null;
+    ticket++;
+    if (current >= 0) play();
+  } else if (next !== "sheet") player.pause();
+  if (next === "inbox") renderInbox();
+  if (next === "chat") { renderChat(); $("#chat .back").focus({ preventScroll: true }); }
+  if (next === "sheet") $("#people button").focus({ preventScroll: true });
+}
+const open = (next, replace = false) => { history[replace ? "replaceState" : "pushState"]({ screen: next }, ""); render(next); };
+addEventListener("popstate", event => render(event.state?.screen ?? "feed"));
+for (const button of document.querySelectorAll(".back, #sheet-close")) button.onclick = () => history.back();
+addEventListener("keydown", event => { if (event.key === "Escape" && screen !== "feed" && !document.querySelector("dialog[open]")) history.back(); });
+
+$("#share").onclick = () => {
+  if (current < 0) return;
+  shared = video();
+  act("share_open", shared);
+  open("sheet");
+};
+$("#people").append(...Object.entries(people).map(([key, [name, initial]]) => {
+  const button = document.createElement("button"), avatar = document.createElement("i");
+  button.type = "button";
+  avatar.textContent = initial;
+  button.append(avatar, name);
+  button.onclick = () => {
+    act("recipient", shared, key);
+    showChat(key, true);
+  };
+  return button;
+}));
+$("#inbox-button").onclick = () => open("inbox");
+
+// Rows collected before recipients existed have none. They are listed under friend.
+const talkWith = key => messages.filter(row => (row.recipient ?? "friend") === key);
+function renderInbox() {
+  $("#conversations").replaceChildren(...Object.entries(people).map(([key, [name, initial]]) => {
+    const item = document.createElement("li"), button = document.createElement("button"), avatar = document.createElement("i");
+    const text = document.createElement("span"), title = document.createElement("b"), last = document.createElement("small");
+    avatar.textContent = initial;
+    title.textContent = name;
+    last.textContent = talkWith(key).at(-1)?.motivation ?? "還沒有訊息";
+    text.append(title, last);
+    button.type = "button";
+    button.append(avatar, text);
+    button.onclick = () => showChat(key);
+    item.append(button);
+    return item;
+  }));
+}
+
+/* ---------- chat ---------- */
+function showChat(key, replace = false) {
+  if (relation !== key) draft.value = "";
+  relation = key;
+  tab = "talk";
+  if (!pending) feedback.textContent = "";
+  open("chat", replace);
+}
+function clipCard(id) {
+  const card = document.createElement("button"), image = document.createElement("img"), label = document.createElement("span");
+  card.type = "button";
+  card.className = "clip-card";
+  card.setAttribute("aria-label", "重播影片 " + id);
+  image.alt = "";
+  image.onload = () => { if (card.closest("#thread")) thread.scrollTop = thread.scrollHeight; };
+  image.onerror = () => image.remove();
+  image.src = `/covers/${id}.mp4`;
+  label.textContent = "影片 " + id;
+  card.append(image, label);
+  card.onclick = () => {
+    $("#replay-title").textContent = label.textContent;
+    const clip = $("#replay video");
+    clip.src = `/sfv/${id}.mp4`;
+    $("#replay").showModal();
+    clip.play().catch(() => {});
+  };
+  return card;
+}
+function renderChat() {
+  const [name, initial] = people[relation], rows = talkWith(relation);
+  $("#chat-title").textContent = name;
+  $("#chat-avatar").textContent = initial;
+  for (const key of ["talk", "ai"]) {
+    $("#" + key).hidden = tab !== key;
+    $("#tab-" + key).setAttribute("aria-selected", String(tab === key));
+  }
+  $("#history").replaceChildren(...rows.flatMap((row, index) => {
+    const bubble = document.createElement("p"), receipt = document.createElement("p");
+    bubble.className = "bubble";
+    bubble.textContent = row.motivation;
+    receipt.className = "receipt";
+    receipt.textContent = "已送出 ✓";
+    return row.video_id === rows[index - 1]?.video_id ? [bubble, receipt] : [clipCard(row.video_id), bubble, receipt];
+  }));
+  $("#preview").replaceChildren(...(shared && rows.at(-1)?.video_id !== shared ? [clipCard(shared)] : []));
+  $("#empty").textContent = shared ? "" : rows.length ? "要傳新訊息，請回到影片按「分享」。" : `還沒有傳給${name}的訊息。看到想分享的影片，按「分享」。`;
+  $("#compose").hidden = !shared;
+  syncComposer();
+  thread.scrollTop = thread.scrollHeight;
+}
+function syncComposer() {
+  draft.disabled = Boolean(pending);
+  $("#send").disabled = Boolean(pending) || !draft.value.trim();
+  for (const button of suggestions.querySelectorAll("button")) button.disabled = Boolean(pending);
+}
+function selectTab(next) {
+  if (tab === next) return;
+  tab = next;
+  ticket++;
+  renderChat();
+  if (next === "ai") openAi();
+}
+$("#tab-talk").onclick = () => selectTab("talk");
+$("#tab-ai").onclick = () => selectTab("ai");
+
+async function openAi() {
+  const mine = ++ticket, note = $("#ai-note"), id = shared;
   suggestions.replaceChildren();
+  $("#ai-clip").replaceChildren(...(id ? [clipCard(id)] : []));
+  if (!id) { note.textContent = "回到影片按「分享」，這裡會出現三句可以傳的話。"; return; }
+  note.textContent = `傳給${people[relation][0]}，點一句就送出`;
+  act("ai_open", id, relation);
   try {
-    const response = await fetch(`/suggestions?video_id=${video}&recipient=${relation}`);
+    const response = await fetch(`/suggestions?video_id=${id}&recipient=${relation}`);
     if (!response.ok) throw new Error();
     const rows = await response.json();
-    if (ticket !== request || !sharing) return;
+    if (mine !== ticket) return;
     suggestions.replaceChildren(...rows.map(row => {
       const item = document.createElement("li"), button = document.createElement("button");
       button.type = "button";
@@ -108,176 +290,124 @@ async function loadSuggestions() {
       item.append(button);
       return item;
     }));
-    updateControls();
+    syncComposer();
   } catch {
-    if (ticket === request) feedback.textContent = "推薦句讀取失敗，仍可自己寫一句送出。";
+    if (mine === ticket) note.textContent = "句子讀取失敗。請切回「聊天」自己輸入，或稍後再試。";
   }
-  thread.scrollTop = thread.scrollHeight;
-}
-function openShare(log = true) {
-  sharing = true;
-  composer.hidden = false;
-  $("#share").setAttribute("aria-expanded", "true");
-  renderThread();
-  if (log) act("share_open");
-  return loadSuggestions();
-}
-function closeShare(log = true) {
-  if (!sharing) return;
-  if (log) act("share_close");
-  sharing = false;
-  request++;
-  composer.hidden = true;
-  suggestions.replaceChildren();
-  $("#share").setAttribute("aria-expanded", "false");
-  renderThread();
-}
-$("#share").onclick = () => sharing ? closeShare() : openShare();
-for (const tab of tabs) {
-  tab.onclick = () => {
-    if (pending || relation === tab.dataset.relation) return;
-    relation = tab.dataset.relation;
-    sessionStorage.setItem("recipient", relation);
-    feedback.textContent = "";
-    renderThread();
-    if (sharing) { act("recipient"); loadSuggestions(); }
-  };
-}
-
-/* ---------- chat ---------- */
-function clipCard(filename) {
-  const card = document.createElement("button"), image = document.createElement("img"), label = document.createElement("span");
-  card.type = "button";
-  card.className = "clip-card";
-  card.setAttribute("aria-label", "重播影片 " + filename.slice(0, -4));
-  image.alt = "";
-  image.loading = "lazy";
-  image.src = `/covers/${filename}`;
-  image.onerror = () => image.remove();
-  label.textContent = "影片 " + filename.slice(0, -4);
-  card.append(image, label);
-  card.onclick = () => {
-    player.pause();
-    $("#replay-title").textContent = label.textContent;
-    replayPlayer.src = `/sfv/${filename}`;
-    replay.showModal();
-    replayPlayer.play().catch(() => {});
-  };
-  return card;
-}
-$("#close-replay").onclick = () => replay.close();
-replay.onclose = () => { replayPlayer.pause(); replayPlayer.removeAttribute("src"); replayPlayer.load(); };
-
-function renderThread() {
-  for (const tab of tabs) tab.setAttribute("aria-selected", String(tab.dataset.relation === relation));
-  // Rows collected before recipients existed have no recipient. They stay visible under friend.
-  const shown = messages.filter(row => (row.recipient ?? "friend") === relation);
-  historyList.replaceChildren(...shown.flatMap((row, index) => {
-    const bubble = document.createElement("p"), receipt = document.createElement("p");
-    bubble.className = "bubble";
-    bubble.textContent = row.motivation;
-    receipt.className = "receipt";
-    receipt.textContent = "已送出 ✓";
-    return row.video_id === shown[index - 1]?.video_id ? [bubble, receipt] : [clipCard(row.video_id + ".mp4"), bubble, receipt];
-  }));
-  preview.replaceChildren();
-  if (sharing && shown.at(-1)?.video_id !== videoId()) preview.append(clipCard(filenames[current]));
-  $("#empty").textContent = shown.length || sharing ? "" : `還沒有傳給${labels[relation]}的訊息。看到想分享的影片，按「分享」。`;
-  thread.scrollTop = thread.scrollHeight;
-}
-
-function updateControls() {
-  const locked = Boolean(pending), ready = filenames.length > 0;
-  $("#participant").disabled = locked;
-  $("#previous").disabled = locked || current === 0;
-  $("#next").disabled = locked || current >= filenames.length - 1;
-  for (const id of ["#filename", "#search-button", "#share", "#like", "#save"]) $(id).disabled = locked || !ready;
-  for (const tab of tabs) tab.disabled = locked;
-  draft.disabled = locked;
-  $("#send").disabled = locked || !draft.value.trim();
-  for (const button of suggestions.querySelectorAll("button")) button.disabled = locked;
 }
 
 async function deliver() {
+  const row = pending;
   feedback.textContent = "傳送中…";
-  updateControls();
+  syncComposer();
   try {
-    await post("/messages", pending);
+    await post("/messages", row);
   } catch {
-    feedback.textContent = `影片 ${pending.video_id} 的訊息還沒確認存好，請確認伺服器和影片資料夾。`;
     const retry = document.createElement("button");
+    feedback.textContent = `影片 ${row.video_id} 的訊息還沒存好。請確認伺服器仍在執行。`;
+    retry.type = "button";
     retry.textContent = "重試";
     retry.onclick = deliver;
     feedback.append(retry);
-    return;
+    return false;
   }
-  if (!messages.some(row => row.event_id === pending.event_id)) messages.push(pending);
-  if (pending.source === "typed") draft.value = "";
+  if (!messages.some(saved => saved.event_id === row.event_id)) messages.push(row);
+  if (row.source === "typed") draft.value = "";
   sessionStorage.removeItem("pendingMessage");
   pending = null;
   feedback.textContent = "";
-  renderThread();
-  updateControls();
+  if (screen === "chat") renderChat();
+  return true;
 }
 function sendMessage(text, row = null) {
-  if (!sharing || pending || !text.trim()) return;
-  pending = { event_id: crypto.randomUUID(), user_id: userId, video_id: videoId(), motivation: text.trim(), source: row ? "suggested" : "typed",
+  if (!shared || pending || !text.trim()) return;
+  pending = { event_id: newId(), user_id: userId, video_id: shared, motivation: text.trim(), source: row ? "suggested" : "typed",
     suggestion_rank: row?.rank ?? null, recipient: relation, goal_id: row?.goal_id ?? null, sentence_id: row?.sentence_id ?? null };
   sessionStorage.setItem("pendingMessage", JSON.stringify(pending));
+  tab = "talk";                      // show the message in the conversation
+  ticket++;
+  renderChat();
   deliver();
 }
-draft.oninput = updateControls;
+draft.oninput = syncComposer;
 draft.onkeydown = event => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("#compose").requestSubmit(); }
 };
 $("#compose").onsubmit = event => { event.preventDefault(); sendMessage(draft.value); };
 
-/* ---------- participant ---------- */
+// Keep the composer above the on-screen keyboard on iPhone, where the page itself does not shrink.
+const view = window.visualViewport;
+function fitKeyboard() {
+  $("#chat").style.height = `${view.height}px`;
+  $("#chat").style.top = `${view.offsetTop}px`;
+  thread.scrollTop = thread.scrollHeight;
+}
+view?.addEventListener("resize", fitKeyboard);
+view?.addEventListener("scroll", fitKeyboard);
+
+/* ---------- dialogs and participant ---------- */
+for (const dialog of document.querySelectorAll("dialog")) {
+  dialog.querySelector("[data-close]").onclick = () => dialog.close();
+  dialog.onclose = () => {
+    const clip = dialog.querySelector("video");
+    if (clip) { clip.pause(); clip.removeAttribute("src"); clip.load(); }
+    if (screen === "feed" && current >= 0) play();
+  };
+}
 async function setParticipant(value) {
   userId = value;
-  sessionStorage.setItem("participant", value);
-  $("#participant").textContent = "ID " + (value.length > 18 ? value.slice(0, 8) + "…" : value);
-  $("#participant").title = "更換用戶 ID，目前是 " + value;
+  localStorage.setItem("participant", value);
+  $("#participant").textContent = "ID " + (value.length > 14 ? value.slice(0, 8) + "…" : value);
+  $("#participant").setAttribute("aria-label", "研究設定，目前用戶 ID " + value);
   messages = [];
-  renderThread();
+  syncMarks();
   try {
     const rows = await fetch("/history?user_id=" + encodeURIComponent(value)).then(response => { if (!response.ok) throw new Error(); return response.json(); });
     if (value === userId) messages = rows;
   } catch {
-    feedback.textContent = "歷史紀錄讀取失敗，請確認伺服器仍在執行。";
+    status.textContent = "歷史紀錄讀取失敗，請確認伺服器仍在執行。";
   }
-  renderThread();
 }
-$("#participant").onclick = () => { $("#user-id").value = userId; $("#identity").showModal(); $("#user-id").select(); };
-$("#generate").onclick = () => { $("#user-id").value = crypto.randomUUID(); };
-$("#cancel").onclick = () => $("#identity").close();
+$("#participant").onclick = () => {
+  player.pause();
+  $("#user-id").value = userId;
+  $("#clip-id").value = $("#clip-error").textContent = "";
+  $("#settings").showModal();
+};
+$("#generate").onclick = () => { $("#user-id").value = newId(); };
 $("#change-user").onsubmit = async event => {
   event.preventDefault();
-  $("#identity").close();
-  if ($("#user-id").value === userId) return;
-  closeShare(false);
-  await setParticipant($("#user-id").value);
-  showClip(current);
+  const changed = $("#user-id").value !== userId && !pending;
+  if (changed) await setParticipant($("#user-id").value);
+  $("#settings").close();
+};
+$("#go-clip").onsubmit = event => {
+  event.preventDefault();
+  const id = $("#clip-id").value.trim();
+  if (!clips.includes(id)) { $("#clip-error").textContent = `找不到影片 ${id}。`; return; }
+  if (id !== video()) {
+    order.splice(current + 1, 0, id);
+    feed.children[current].after(makeSlide(id));
+    feed.scrollTop = (current + 1) * feed.clientHeight;
+    settle();
+  }
+  $("#settings").close();
 };
 
 async function initialize() {
+  history.replaceState({ screen: "feed" }, "");
   syncSound();
+  if (pending && !await deliver()) status.textContent = "上次的訊息還沒存好，請到訊息裡按重試。";
   await setParticipant(userId);
   try {
-    filenames = await fetch("/clips.json").then(response => { if (!response.ok) throw new Error(); return response.json(); });
+    clips = (await fetch("/clips.json").then(response => { if (!response.ok) throw new Error(); return response.json(); })).map(name => name.slice(0, -4));
   } catch {
     status.textContent = "讀不到影片清單，請確認伺服器和影片資料夾。";
     return;
   }
-  if (!filenames.length) { status.textContent = "影片資料夾裡沒有「數字.mp4」的檔案。"; return; }
-  const retry = pending;
-  pending = null;
-  showClip(retry ? Math.max(0, filenames.indexOf(retry.video_id + ".mp4")) : 0);
-  if (retry) {                       // a message was interrupted by a reload: finish it with the same event ID
-    relation = retry.recipient;
-    await openShare(false);
-    pending = retry;
-    deliver();
-  }
+  if (!clips.length) { status.textContent = "影片資料夾裡沒有「數字.mp4」的檔案。"; return; }
+  extend();
+  feed.scrollTop = 0;
+  settle();
 }
 initialize();

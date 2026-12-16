@@ -2,6 +2,16 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
+export const actionKinds = ["view", "share_open", "share_close", "recipient", "ai_open", "like", "unlike", "save", "unsave"];
+const interactionsTable = `CREATE TABLE IF NOT EXISTS interactions (
+      event_id TEXT PRIMARY KEY NOT NULL,
+      video_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN (${actionKinds.map(kind => `'${kind}'`).join(", ")})),
+      recipient TEXT,
+      created_at TEXT NOT NULL
+    );`;
+
 export function openRecords(path) {
   mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
@@ -19,19 +29,21 @@ export function openRecords(path) {
       CHECK ((source = 'typed' AND suggestion_rank IS NULL) OR
              (source = 'suggested' AND suggestion_rank IS NOT NULL AND suggestion_rank BETWEEN 1 AND 3))
     );
-    CREATE TABLE IF NOT EXISTS interactions (
-      event_id TEXT PRIMARY KEY NOT NULL,
-      video_id TEXT NOT NULL,
-      user_id TEXT NOT NULL,
-      kind TEXT NOT NULL CHECK (kind IN ('share_open', 'share_close', 'recipient', 'like', 'unlike', 'save', 'unsave')),
-      recipient TEXT,
-      created_at TEXT NOT NULL
-    );
+    ${interactionsTable}
   `);
   // Databases collected with the earlier version gain the new columns and keep every row.
   const existing = new Set(db.prepare("PRAGMA table_info(messages)").all().map(column => column.name));
   for (const [name, type] of [["recipient", "TEXT"], ["goal_id", "INTEGER"], ["sentence_id", "INTEGER"]]) {
     if (!existing.has(name)) db.exec(`ALTER TABLE messages ADD COLUMN ${name} ${type}`);
+  }
+  // The list of allowed actions has grown. Copy an older table into one that accepts the new ones.
+  if (!db.prepare("SELECT sql FROM sqlite_master WHERE name = 'interactions'").get().sql.includes("'ai_open'")) {
+    db.exec(`BEGIN IMMEDIATE;
+      ALTER TABLE interactions RENAME TO interactions_old;
+      ${interactionsTable}
+      INSERT INTO interactions SELECT event_id, video_id, user_id, kind, recipient, created_at FROM interactions_old;
+      DROP TABLE interactions_old;
+      COMMIT;`);
   }
   const insert = db.prepare(`INSERT INTO messages
     (event_id, video_id, motivation, user_id, sent_at, source, suggestion_rank, recipient, goal_id, sentence_id)

@@ -2,73 +2,67 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0c0d10">
   <title>Relay</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
 </head>
 <body>
-  <header>
-    <div class="brand"><span class="mark" aria-hidden="true"></span>Relay</div>
-    <form id="clip-search" role="search">
-      <input id="filename" type="search" inputmode="numeric" aria-label="影片編號" placeholder="輸入影片編號" required disabled>
-      <button id="search-button" disabled>前往</button>
-    </form>
-    <button id="participant" type="button" title="更換用戶 ID"></button>
-  </header>
-  <main>
-    <section class="watch" aria-label="短影片">
-      <div class="stage">
-        <video id="player" playsinline loop preload="metadata" aria-label="短影片播放器"></video>
-        <button id="toggle" type="button" aria-label="播放"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg></button>
-        <div class="overlay"><span id="position"></span><span id="elapsed">0:00</span></div>
-        <input id="timeline" aria-label="播放進度" type="range" min="0" max="0" step=".1" value="0" disabled>
-      </div>
-      <div class="rail" aria-label="影片操作">
-        <button id="like" type="button" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 20.5S3.5 15.6 3.5 9.4A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8.5 2.4c0 6.2-8.5 11.1-8.5 11.1z"/></svg><span>喜歡</span></button>
-        <button id="share" type="button" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M14 5l7 7-7 7M21 12H9a6 6 0 0 0-6 6v1"/></svg><span>分享</span></button>
-        <button id="save" type="button" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4.5L6 20z"/></svg><span>收藏</span></button>
-        <button id="sound" type="button" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg><span>聲音</span></button>
-        <hr>
-        <button id="previous" type="button" disabled aria-label="上一支影片"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button>
-        <button id="next" type="button" disabled aria-label="下一支影片"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>
-      </div>
-      <p id="status" role="status"></p>
-    </section>
-    <section class="chat" aria-label="聊天">
-      <div class="contacts" role="tablist" aria-label="傳送對象">
-        <button role="tab" data-relation="partner"><i>伴</i><span>伴侶</span></button>
-        <button role="tab" data-relation="family"><i>家</i><span>家人</span></button>
-        <button role="tab" data-relation="friend"><i>友</i><span>朋友</span></button>
-      </div>
-      <div id="thread">
-        <div id="history" role="log" aria-label="已送出的訊息"></div>
-        <p id="empty"></p>
-        <div id="preview"></div>
-      </div>
-      <div id="composer" hidden>
-        <div class="choices"><h2 id="choices-title"></h2><ul id="suggestions"></ul></div>
-        <form id="compose">
-          <textarea id="message" rows="1" maxlength="2000" aria-label="訊息" placeholder="自己寫一句"></textarea>
-          <button id="send" disabled>送出</button>
-        </form>
-      </div>
-      <div id="feedback" role="status"></div>
-    </section>
+<div id="app">
+  <main id="home">
+    <div id="feed" tabindex="0" aria-label="短影片，上下滑動換影片"></div>
+    <video id="player" playsinline loop muted preload="auto"></video>
+    <header class="top">
+      <button id="participant" type="button"></button>
+      <button id="inbox-button" type="button" aria-label="訊息"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg></button>
+    </header>
+    <div class="rail" aria-label="影片操作">
+      <button id="like" type="button" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 20.5S3.5 15.6 3.5 9.4A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8.5 2.4c0 6.2-8.5 11.1-8.5 11.1z"/></svg><span>喜歡</span></button>
+      <button id="share" type="button"><svg viewBox="0 0 24 24"><path d="M14 5l7 7-7 7M21 12H9a6 6 0 0 0-6 6v1"/></svg><span>分享</span></button>
+      <button id="save" type="button" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4.5L6 20z"/></svg><span>收藏</span></button>
+      <button id="sound" type="button" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="waves" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="cross" d="M16 9.5l5 5M21 9.5l-5 5"/></svg><span>靜音</span></button>
+    </div>
+    <div class="caption"><span id="position"></span><span id="elapsed"></span></div>
+    <input id="timeline" type="range" min="0" max="0" step=".1" value="0" aria-label="播放進度" disabled>
+    <p id="status" role="status"></p>
   </main>
-  <dialog id="replay" aria-labelledby="replay-title">
-    <header><h2 id="replay-title"></h2><button id="close-replay" type="button">關閉</button></header>
-    <video controls playsinline></video>
+
+  <div id="sheet" class="layer" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+    <button id="sheet-close" class="backdrop" type="button" aria-label="關閉分享"></button>
+    <section>
+      <h2 id="sheet-title">分享給</h2>
+      <div class="people" id="people"></div>
+    </section>
+  </div>
+
+  <section id="inbox" class="layer screen" aria-labelledby="inbox-title" hidden>
+    <header><button class="back" type="button" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="inbox-title">訊息</h2></header>
+    <ul id="conversations"></ul>
+  </section>
+
+  <section id="chat" class="layer screen" aria-labelledby="chat-title" hidden>
+    <header><button class="back" type="button" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><i id="chat-avatar"></i><h2 id="chat-title"></h2></header>
+    <div class="tabs" role="tablist"><button id="tab-talk" role="tab" aria-controls="talk">聊天</button><button id="tab-ai" role="tab" aria-controls="ai">AI</button></div>
+    <div id="talk" role="tabpanel" aria-labelledby="tab-talk">
+      <div id="thread"><div id="history" role="log"></div><p id="empty"></p><div id="preview"></div></div>
+      <p id="feedback" role="status"></p>
+      <form id="compose"><textarea id="message" rows="1" maxlength="2000" aria-label="訊息" placeholder="輸入訊息"></textarea><button id="send" disabled>送出</button></form>
+    </div>
+    <div id="ai" role="tabpanel" aria-labelledby="tab-ai" hidden>
+      <div id="ai-clip"></div>
+      <p id="ai-note"></p>
+      <ul id="suggestions"></ul>
+    </div>
+  </section>
+
+  <dialog id="replay" aria-labelledby="replay-title"><header><h2 id="replay-title"></h2><button type="button" data-close>關閉</button></header><video controls playsinline></video></dialog>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <header><h2 id="settings-title">研究設定</h2><button type="button" data-close>關閉</button></header>
+    <form id="change-user"><label for="user-id">用戶 ID</label><div><input id="user-id" pattern="[A-Za-z0-9_\-]{1,64}" maxlength="64" required autocomplete="off" autocapitalize="off"><button>套用</button></div><button id="generate" type="button">產生新的 ID</button></form>
+    <form id="go-clip"><label for="clip-id">前往影片編號</label><div><input id="clip-id" inputmode="numeric" pattern="[0-9]+" required autocomplete="off"><button>前往</button></div><p id="clip-error" role="status"></p></form>
   </dialog>
-  <dialog id="identity">
-    <form id="change-user">
-      <h2>用戶 ID</h2>
-      <input id="user-id" aria-label="用戶 ID" pattern="[A-Za-z0-9_\-]{1,64}" maxlength="64" required autocomplete="off">
-      <p>可用英文字母、數字、底線和連字號。每位參與者請用不同的 ID。</p>
-      <button id="generate" type="button">產生新的 ID</button>
-      <nav><button type="button" id="cancel">取消</button><button class="primary">套用</button></nav>
-    </form>
-  </dialog>
+</div>
 </body>
 </html>
