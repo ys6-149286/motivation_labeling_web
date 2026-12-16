@@ -44,14 +44,14 @@
 
   <section id="chat" class="layer screen" aria-labelledby="chat-title" hidden>
     <header><button class="back" type="button" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><i id="chat-avatar"></i><h2 id="chat-title"></h2></header>
-    <div class="tabs" role="tablist"><button id="tab-talk" role="tab" aria-controls="talk">聊天</button><button id="tab-ai" role="tab" aria-controls="ai">AI</button></div>
+    <div id="tabs" class="tabs" role="tablist"><button id="tab-talk" role="tab" aria-controls="talk">聊天</button><button id="tab-ai" role="tab" aria-controls="ai">AI</button></div>
     <div id="talk" role="tabpanel" aria-labelledby="tab-talk">
-      <div id="thread" class="thread"><div id="history" role="log"></div><p id="empty" class="empty"></p><div id="preview"></div><ul id="suggestions" aria-label="建議的句子，點一句就送出"></ul></div>
+      <div id="thread" class="thread"><div id="history" role="log"></div><p id="empty" class="empty"></p><div id="preview"></div><ul id="suggestions" class="suggestions" aria-label="建議的句子，點一句就送出"></ul></div>
       <p id="feedback" class="feedback" role="status"></p>
       <form id="compose" class="compose"><textarea id="message" rows="1" maxlength="2000" aria-label="訊息" placeholder="輸入訊息"></textarea><button id="send" disabled>送出</button></form>
     </div>
     <div id="ai" role="tabpanel" aria-labelledby="tab-ai" hidden>
-      <div id="ai-thread" class="thread"><p id="ai-empty" class="empty"></p><div id="ai-history" role="log"></div></div>
+      <div id="ai-thread" class="thread"><p id="ai-empty" class="empty"></p><div id="ai-history" role="log"></div><div id="ai-preview"></div><ul id="ai-suggestions" class="suggestions" aria-label="建議的句子，點一句就送出"></ul></div>
       <p id="ai-feedback" class="feedback" role="status"></p>
       <p id="ai-quota"></p>
       <form id="ai-compose" class="compose"><textarea id="ai-message" rows="1" maxlength="2000" aria-label="問 AI" placeholder="問 AI 任何問題"></textarea><button id="ai-send" disabled>送出</button></form>

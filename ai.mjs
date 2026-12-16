@@ -15,7 +15,7 @@ function parseSettings() {
   for (const name of ["dailyLimit", "dailyLimitAllUsers", "maxReplyTokens", "rememberedTurns"]) {
     if (!Number.isInteger(ai[name]) || ai[name] < 0) throw new Error(`config.json: ai.${name} must be a whole number, 0 or more`);
   }
-  for (const name of ["provider", "effort", "systemPrompt"]) {
+  for (const name of ["provider", "effort", "systemPrompt", "sharePrompt"]) {
     if (typeof ai[name] !== "string" || !ai[name]) throw new Error(`config.json: ai.${name} must be text`);
   }
   if (!Object.hasOwn(providers, ai.provider)) throw new Error(`config.json: ai.provider must be ${Object.keys(providers).join(" or ")}`);
@@ -34,9 +34,10 @@ export function aiSettings() {
   return settings;
 }
 
-// turns: earlier exchanges, oldest first, as { prompt, reply }. Errors carry a reason when one is known:
+// turns: earlier exchanges, oldest first, as { prompt, reply, image }. question: { prompt, image }. An image is a JPEG Buffer.
+// Errors carry a reason when one is known:
 // "not_ready" (no usable key) or "busy" (the provider's rate limit or free allowance is used up).
-export const askAi = (turns, prompt, chosen) => providers[chosen.provider](turns, prompt, chosen);
+export const askAi = (turns, question, chosen) => providers[chosen.provider](turns, question, chosen);
 
 const failure = (message, reason) => Object.assign(new Error(message), { reason });
 function answer(text, cutOff, usage) {
@@ -44,8 +45,10 @@ function answer(text, cutOff, usage) {
   return { ...usage, status: "done", reply: cutOff ? text.trim() + "…" : text.trim() };
 }
 
-async function askClaude(turns, prompt, { model, effort, maxReplyTokens, systemPrompt }) {
+async function askClaude(turns, question, { model, effort, maxReplyTokens, systemPrompt }) {
   if (!Anthropic) throw failure("@anthropic-ai/sdk is not installed. Run: npm ci", "not_ready");
+  const said = ({ prompt, image }) => ({ role: "user", content: !image ? prompt
+    : [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image.toString("base64") } }, { type: "text", text: prompt }] });
   let response;
   try {
     client ??= new Anthropic({ timeout: 30000, maxRetries: 1 });
@@ -54,7 +57,7 @@ async function askClaude(turns, prompt, { model, effort, maxReplyTokens, systemP
       max_tokens: maxReplyTokens,
       system: systemPrompt,
       output_config: { effort },
-      messages: [...turns.flatMap(turn => [{ role: "user", content: turn.prompt }, { role: "assistant", content: turn.reply }]), { role: "user", content: prompt }],
+      messages: [...turns.flatMap(turn => [said(turn), { role: "assistant", content: turn.reply }]), said(question)],
     });
   } catch (error) {
     // Anything that is not an API error here means no usable credentials were found.
@@ -66,25 +69,34 @@ async function askClaude(turns, prompt, { model, effort, maxReplyTokens, systemP
   return answer(response.content.filter(block => block.type === "text").map(block => block.text).join(""), response.stop_reason === "max_tokens", usage);
 }
 
-async function askGemini(turns, prompt, { model, effort, maxReplyTokens, systemPrompt }) {
+async function askGemini(turns, question, { model, effort, maxReplyTokens, systemPrompt }) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw failure("GEMINI_API_KEY is not set", "not_ready");
-  const said = (role, text) => ({ role, parts: [{ text }] });
+  const said = ({ prompt, image }) => ({ role: "user", parts: [...(image ? [{ inlineData: { mimeType: "image/jpeg", data: image.toString("base64") } }] : []), { text: prompt }] });
   const base = process.env.GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com";
-  const response = await fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+  const send = () => fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(20000),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt }] },
-      contents: [...turns.flatMap(turn => [said("user", turn.prompt), said("model", turn.reply)]), said("user", prompt)],
+      contents: [...turns.flatMap(turn => [said(turn), { role: "model", parts: [{ text: turn.reply }] }]), said(question)],
       generationConfig: { maxOutputTokens: maxReplyTokens, thinkingConfig: { thinkingLevel: effort.toUpperCase() } },
     }),
   });
+  // Google is overloaded or very slow now and then, so an attempt gets 20 seconds and there are three in all.
+  let response;
+  for (const wait of [0, 1500, 3000]) {
+    await new Promise(done => setTimeout(done, wait));
+    await response?.body?.cancel();
+    response = await send().catch(() => null);
+    if (response && ![500, 503].includes(response.status)) break;
+  }
+  if (!response) throw failure("Gemini did not answer in time", "busy");
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const badKey = [401, 403].includes(response.status) || body.error?.details?.some(detail => detail.reason === "API_KEY_INVALID");
-    throw failure(`Gemini ${response.status}: ${body.error?.message ?? "no details"}`, badKey ? "not_ready" : response.status === 429 ? "busy" : undefined);
+    throw failure(`Gemini ${response.status}: ${body.error?.message ?? "no details"}`, badKey ? "not_ready" : [429, 503].includes(response.status) ? "busy" : undefined);
   }
   const { promptTokenCount = null, candidatesTokenCount = 0, thoughtsTokenCount = 0 } = body.usageMetadata ?? {};
   const usage = { model: body.modelVersion ?? model, input_tokens: promptTokenCount, output_tokens: candidatesTokenCount + thoughtsTokenCount };

@@ -2,7 +2,8 @@ const $ = selector => document.querySelector(selector);
 const feed = $("#feed"), player = $("#player"), timeline = $("#timeline"), status = $("#status");
 const thread = $("#thread"), draft = $("#message"), feedback = $("#feedback"), suggestions = $("#suggestions");
 const aiThread = $("#ai-thread"), aiDraft = $("#ai-message");
-const people = { friend1: ["好友1", "1"], friend2: ["好友2", "2"] };
+const aiSuggestions = $("#ai-suggestions");
+const people = { friend1: ["好友1", "1"], friend2: ["好友2", "2"], ai: ["AI", "AI"] };
 
 // crypto.randomUUID is missing when a phone opens the page over plain http on the local network.
 function newId() {
@@ -18,6 +19,7 @@ let order = [];                // videos in the order this person meets them; on
 let current = -1;
 let screen = "feed";
 let shared = null;             // the video being shared; null when a chat is opened from the message list
+let sharedWithAi = null;       // the shared video once the AI has it; what follows is ordinary chat about it
 let relation = "friend1";
 let tab = "talk";
 let messages = [];
@@ -174,6 +176,7 @@ addEventListener("keydown", event => { if (event.key === "Escape" && screen !== 
 $("#share").onclick = () => {
   if (current < 0) return;
   shared = video();
+  sharedWithAi = null;
   act("share_open", shared);
   open("sheet");
 };
@@ -199,7 +202,9 @@ function renderInbox() {
     const text = document.createElement("span"), title = document.createElement("b"), last = document.createElement("small");
     avatar.textContent = initial;
     title.textContent = name;
-    last.textContent = talkWith(key).at(-1)?.motivation ?? "還沒有訊息";
+    const showLast = () => { last.textContent = (key === "ai" ? ai.rows.at(-1)?.reply : talkWith(key).at(-1)?.motivation) ?? "還沒有訊息"; };
+    showLast();
+    if (key === "ai" && ai.remaining === null) loadAi().then(showLast, () => {});
     text.append(title, last);
     button.type = "button";
     button.append(avatar, text);
@@ -213,10 +218,11 @@ function renderInbox() {
 function showChat(key, replace = false) {
   if (relation !== key) draft.value = "";
   relation = key;
-  tab = "talk";
+  tab = key === "ai" ? "ai" : "talk";
   if (!pending) feedback.textContent = "";
   open("chat", replace);
   loadSuggestions();
+  if (key === "ai") openAi();
 }
 function clipCard(id) {
   const card = document.createElement("button"), image = document.createElement("img"), label = document.createElement("span");
@@ -224,7 +230,7 @@ function clipCard(id) {
   card.className = "clip-card";
   card.setAttribute("aria-label", "重播影片 " + id);
   image.alt = "";
-  image.onload = () => { if (card.closest("#thread")) thread.scrollTop = thread.scrollHeight; };
+  image.onload = () => { const box = card.closest(".thread"); if (box) box.scrollTop = box.scrollHeight; };
   image.onerror = () => image.remove();
   image.src = `/covers/${id}.mp4`;
   label.textContent = "影片 " + id;
@@ -242,6 +248,7 @@ function renderChat() {
   const [name, initial] = people[relation], rows = talkWith(relation);
   $("#chat-title").textContent = name;
   $("#chat-avatar").textContent = initial;
+  $("#tabs").hidden = relation === "ai";      // the AI as a contact has only its own chat
   for (const key of ["talk", "ai"]) {
     $("#" + key).hidden = tab !== key;
     $("#tab-" + key).setAttribute("aria-selected", String(tab === key));
@@ -275,26 +282,29 @@ $("#tab-talk").onclick = () => selectTab("talk");
 $("#tab-ai").onclick = () => selectTab("ai");
 
 async function loadSuggestions() {
-  const mine = ++ticket, id = shared;
+  const mine = ++ticket, id = shared, toAi = relation === "ai", list = toAi ? aiSuggestions : suggestions;
   suggestions.replaceChildren();
+  aiSuggestions.replaceChildren();
   if (!id) return;
   try {
     const response = await fetch(`/suggestions?video_id=${id}&recipient=${relation}`);
     if (!response.ok) throw new Error();
     const rows = await response.json();
     if (mine !== ticket) return;
-    suggestions.replaceChildren(...rows.map(row => {
+    list.replaceChildren(...rows.map(row => {
       const item = document.createElement("li"), button = document.createElement("button");
       button.type = "button";
       button.textContent = row.text;
-      button.onclick = () => sendMessage(row.text, row);
+      button.onclick = () => toAi ? askAi(row.text, row) : sendMessage(row.text, row);
       item.append(button);
       return item;
     }));
     syncComposer();
     thread.scrollTop = thread.scrollHeight;
+    if (toAi) renderAi();
   } catch {
-    if (mine === ticket && !pending) feedback.textContent = "建議的句子讀取失敗，可以自己輸入。";
+    if (mine === ticket && toAi) $("#ai-feedback").textContent = "建議的句子讀取失敗，可以自己輸入。";
+    else if (mine === ticket && !pending) feedback.textContent = "建議的句子讀取失敗，可以自己輸入。";
   }
 }
 
@@ -306,9 +316,13 @@ function bubble(text, kind = "") {
   return element;
 }
 function renderAi() {
-  $("#ai-history").replaceChildren(...ai.rows.flatMap(row => [bubble(row.prompt), bubble(row.reply.replace(/\*\*(.+?)\*\*/g, "$1"), "reply")]),
-    ...(ai.asking ? [bubble(ai.asking), bubble("思考中…", "reply waiting")] : []));
-  $("#ai-empty").textContent = ai.rows.length || ai.asking ? "" : "想問什麼都可以。這裡的對話不會傳給好友。";
+  const sharing = unsentToAi();
+  const card = row => row.recipient === "ai" && row.video_id ? [clipCard(row.video_id)] : [];
+  $("#ai-history").replaceChildren(...ai.rows.flatMap(row => [...card(row), bubble(row.prompt), bubble(row.reply.replace(/\*\*(.+?)\*\*/g, "$1"), "reply")]),
+    ...(ai.asking ? [...card(ai.asking), bubble(ai.asking.prompt), bubble(ai.asking.video_id && ai.asking.recipient === "ai" ? "正在看影片…" : "思考中…", "reply waiting")] : []));
+  $("#ai-preview").replaceChildren(...(sharing && !ai.asking ? [clipCard(sharing)] : []));
+  aiSuggestions.hidden = !sharing || Boolean(ai.asking);
+  $("#ai-empty").textContent = ai.rows.length || ai.asking || sharing ? "" : "想問什麼都可以。這裡的對話不會傳給好友。";
   $("#ai-quota").textContent = ai.remaining === null ? "" : ai.remaining ? `今天還能問 ${ai.remaining} 次` : ai.site_full ? "今天大家的 AI 次數已經用完，明天再來。" : `今天的 ${ai.limit} 次已經用完，明天再來。`;
   syncAi();
   aiThread.scrollTop = aiThread.scrollHeight;
@@ -316,42 +330,53 @@ function renderAi() {
 function syncAi() {
   aiDraft.disabled = Boolean(ai.asking) || ai.remaining === 0;
   $("#ai-send").disabled = aiDraft.disabled || !aiDraft.value.trim();
+  for (const button of aiSuggestions.querySelectorAll("button")) button.disabled = aiDraft.disabled;
+}
+const unsentToAi = () => relation === "ai" && shared !== sharedWithAi ? shared : null;
+async function loadAi() {
+  const mine = ai;
+  const found = await fetch("/ai/history?user_id=" + encodeURIComponent(userId)).then(response => { if (!response.ok) throw new Error(); return response.json(); });
+  if (!mine.asking) Object.assign(mine, found);   // otherwise the answer on its way brings the new count
 }
 async function openAi() {
-  if (shared) act("ai_chat_open", shared, relation);
+  if (shared && relation !== "ai") act("ai_chat_open", shared, relation);
   const mine = ai;
   renderAi();
   if (mine.asking) return;
   try {
-    const found = await fetch("/ai/history?user_id=" + encodeURIComponent(userId)).then(response => { if (!response.ok) throw new Error(); return response.json(); });
-    if (mine.asking) return;          // a question was sent meanwhile; its answer brings the new count
-    Object.assign(mine, found);
+    await loadAi();
     if (mine === ai) renderAi();
   } catch {
     if (mine === ai) $("#ai-feedback").textContent = "AI 對話讀取失敗，請確認伺服器仍在執行。";
   }
 }
-async function askAi(text) {
-  const prompt = text.trim(), mine = ai;
+async function askAi(text, row = null) {
+  const prompt = text.trim(), mine = ai, sharing = unsentToAi();
   if (!prompt || mine.asking || mine.remaining === 0) return;
-  mine.asking = prompt;
-  aiDraft.value = "";
+  // To the AI as a contact a video goes along once; from a friend's AI tab the video is only noted in the records.
+  const question = { prompt, video_id: relation === "ai" ? sharing : shared, recipient: relation,
+    ...(sharing && { source: row ? "suggested" : "typed", suggestion_rank: row?.rank ?? null, goal_id: row?.goal_id ?? null, sentence_id: row?.sentence_id ?? null }) };
+  mine.asking = question;
+  if (!row) aiDraft.value = "";
   $("#ai-feedback").textContent = "";
   renderAi();
   let problem = "";
   try {
     const response = await fetch("/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(75000),
-      body: JSON.stringify({ event_id: newId(), user_id: userId, prompt, video_id: shared, recipient: relation }) });
+      body: JSON.stringify({ event_id: newId(), user_id: userId, ...question }) });
     const body = await response.json();
     if (Number.isInteger(body.limit)) Object.assign(mine, { limit: body.limit, remaining: body.remaining, site_full: body.site_full });
-    if (response.ok) mine.rows.push({ prompt, reply: body.reply });
+    if (response.ok) {
+      mine.rows.push({ ...question, reply: body.reply });
+      if (sharing && sharing === shared) sharedWithAi = sharing;
+    }
     else problem = { limit: "這則沒有送出。", not_ready: "AI 還沒設定好，請通知研究人員。", busy: "AI 現在太忙或額度用完了，這次不算次數，請晚點再試。" }[body.error] ?? "AI 沒有回覆，這次不算次數，請再試一次。";
   } catch {
     problem = "連線中斷，請再試一次。";
   }
   mine.asking = null;
   if (mine !== ai) return;             // the participant ID changed while waiting
-  if (problem) { aiDraft.value = prompt; $("#ai-feedback").textContent = problem; }
+  if (problem) { if (!row) aiDraft.value = prompt; $("#ai-feedback").textContent = problem; }
   renderAi();
 }
 aiDraft.oninput = syncAi;

@@ -25,7 +25,8 @@ const interactionsTable = `CREATE TABLE IF NOT EXISTS interactions (
       created_at TEXT NOT NULL
     );`;
 
-// One row for each question sent in the AI tab, with its answer.
+// One row for each message to the AI, with its answer. recipient is 'ai' with a video_id when that video was shared with
+// the AI; source, suggestion_rank, goal_id and sentence_id then say which sentence went with it, as in messages.
 const aiChatsTable = `CREATE TABLE IF NOT EXISTS ai_chats (
       event_id TEXT PRIMARY KEY NOT NULL,
       user_id TEXT NOT NULL,
@@ -35,7 +36,8 @@ const aiChatsTable = `CREATE TABLE IF NOT EXISTS ai_chats (
       asked_at TEXT NOT NULL,
       replied_at TEXT,
       video_id TEXT, recipient TEXT,
-      model TEXT, input_tokens INTEGER, output_tokens INTEGER
+      model TEXT, input_tokens INTEGER, output_tokens INTEGER,
+      source TEXT, suggestion_rank INTEGER, goal_id INTEGER, sentence_id INTEGER
     );
     CREATE INDEX IF NOT EXISTS ai_chats_user ON ai_chats(user_id, asked_at);
     CREATE INDEX IF NOT EXISTS ai_chats_day ON ai_chats(asked_at);`;
@@ -60,6 +62,10 @@ export function openRecords(path) {
   const existing = new Set(db.prepare("PRAGMA table_info(messages)").all().map(column => column.name));
   for (const [name, type] of [["recipient", "TEXT"], ["goal_id", "INTEGER"], ["sentence_id", "INTEGER"]]) {
     if (!existing.has(name)) db.exec(`ALTER TABLE messages ADD COLUMN ${name} ${type}`);
+  }
+  const aiExisting = new Set(db.prepare("PRAGMA table_info(ai_chats)").all().map(column => column.name));
+  for (const [name, type] of [["source", "TEXT"], ["suggestion_rank", "INTEGER"], ["goal_id", "INTEGER"], ["sentence_id", "INTEGER"]]) {
+    if (!aiExisting.has(name)) db.exec(`ALTER TABLE ai_chats ADD COLUMN ${name} ${type}`);
   }
   // Messages once always had a video. Copy an older table into one that accepts messages without.
   if (db.prepare("PRAGMA table_info(messages)").all().find(column => column.name === "video_id").notnull) {
@@ -107,13 +113,14 @@ export function openRecords(path) {
   // questions sent at once cannot both take the last place.
   const countAi = db.prepare("SELECT count(*) AS used FROM ai_chats WHERE user_id = ? AND asked_at >= ? AND status <> 'failed'");
   const countAllAi = db.prepare("SELECT count(*) AS used FROM ai_chats WHERE asked_at >= ? AND status <> 'failed'");
-  const addQuestion = db.prepare(`INSERT INTO ai_chats (event_id, user_id, prompt, status, asked_at, video_id, recipient)
-    VALUES (?, ?, ?, 'pending', ?, ?, ?)`);
+  const addQuestion = db.prepare(`INSERT INTO ai_chats (event_id, user_id, prompt, status, asked_at, video_id, recipient, source, suggestion_rank, goal_id, sentence_id)
+    VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`);
   const finishQuestion = db.prepare(`UPDATE ai_chats SET status = ?, reply = ?, replied_at = ?, model = ?, input_tokens = ?, output_tokens = ?
     WHERE event_id = ?`);
-  const listAi = db.prepare("SELECT event_id, prompt, reply, status, asked_at FROM ai_chats WHERE user_id = ? AND status IN ('done', 'refused') ORDER BY asked_at, rowid");
-  const recentAi = db.prepare("SELECT prompt, reply FROM ai_chats WHERE user_id = ? AND status = 'done' ORDER BY asked_at DESC, rowid DESC LIMIT ?");
-  const aiColumns = ["event_id", "user_id", "prompt", "reply", "status", "asked_at", "replied_at", "video_id", "recipient", "model", "input_tokens", "output_tokens"];
+  const listAi = db.prepare("SELECT event_id, prompt, reply, status, asked_at, video_id, recipient FROM ai_chats WHERE user_id = ? AND status IN ('done', 'refused') ORDER BY asked_at, rowid");
+  const recentAi = db.prepare("SELECT prompt, reply, video_id, recipient, sentence_id FROM ai_chats WHERE user_id = ? AND status = 'done' ORDER BY asked_at DESC, rowid DESC LIMIT ?");
+  const aiColumns = ["event_id", "user_id", "prompt", "reply", "status", "asked_at", "replied_at", "video_id", "recipient", "model", "input_tokens", "output_tokens",
+    "source", "suggestion_rank", "goal_id", "sentence_id"];
   const copyAi = db.prepare(`INSERT INTO ai_chats (${aiColumns.join(", ")}) VALUES (${aiColumns.map(() => "?").join(", ")}) ON CONFLICT(event_id) DO NOTHING`);
   const ai = {
     find: eventId => db.prepare("SELECT * FROM ai_chats WHERE event_id = ?").get(eventId),
@@ -121,7 +128,8 @@ export function openRecords(path) {
     usedByAll: () => countAllAi.get(startOfToday()).used,
     ask(row, { dailyLimit, dailyLimitAllUsers }) {
       if (ai.used(row.user_id) >= dailyLimit || ai.usedByAll() >= dailyLimitAllUsers) return false;
-      addQuestion.run(row.event_id, row.user_id, row.prompt, new Date().toISOString(), row.video_id ?? null, row.recipient ?? null);
+      addQuestion.run(row.event_id, row.user_id, row.prompt, new Date().toISOString(), row.video_id ?? null, row.recipient ?? null,
+        row.source ?? null, row.suggestion_rank ?? null, row.goal_id ?? null, row.sentence_id ?? null);
       return true;
     },
     finish: (eventId, { status, reply = null, model = null, input_tokens = null, output_tokens = null }) =>
