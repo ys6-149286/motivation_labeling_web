@@ -7,7 +7,7 @@ if (!inputs.length || inputs.includes(output)) {
   console.error("Usage: node merge.mjs combined.sqlite device1.sqlite device2.sqlite ...");
   process.exit(1);
 }
-const { db, save, act } = openRecords(output);
+const { db, save, act, ai } = openRecords(output);
 let added = 0;
 try {
   db.exec("BEGIN IMMEDIATE");
@@ -19,6 +19,9 @@ try {
       }
       if (source.prepare("SELECT 1 FROM sqlite_master WHERE name = 'interactions'").get()) {
         for (const row of source.prepare("SELECT * FROM interactions").iterate()) act(row);
+      }
+      if (source.prepare("SELECT 1 FROM sqlite_master WHERE name = 'ai_chats'").get()) {
+        for (const row of source.prepare("SELECT * FROM ai_chats").iterate()) ai.copy(row);
       }
     } finally {
       source.close();

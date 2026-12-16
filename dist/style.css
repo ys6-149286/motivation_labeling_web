@@ -43,7 +43,7 @@ i { font-style: normal; display: grid; place-items: center; flex: none; width: 4
 .backdrop { position: absolute; inset: 0; width: 100%; border-radius: 0; background: #0008; }
 #sheet section { position: absolute; inset: auto 0 0; padding: 20px 16px calc(26px + var(--bottom)); border-radius: 20px 20px 0 0; background: #fff; animation: rise .24s ease-out; }
 #sheet h2 { font-size: 1.05rem; text-align: center; }
-.people { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 16px; }
+.people { display: grid; grid-template-columns: repeat(2, 1fr); margin-top: 16px; }
 .people button { display: grid; justify-items: center; gap: 8px; padding: 10px 4px; } .people i { width: 68px; height: 68px; font-size: 1.4rem; }
 
 /* message list and chat */
@@ -53,18 +53,20 @@ i { font-style: normal; display: grid; place-items: center; flex: none; width: 4
 #conversations button { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 18px; border-radius: 0; text-align: left; } #conversations span { min-width: 0; } #conversations b { display: block; } #conversations small { display: block; color: var(--muted); font-weight: 400; font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); } .tabs button { border-radius: 0; color: var(--muted); border-bottom: 3px solid transparent; } .tabs [aria-selected=true] { color: var(--accent); border-color: currentColor; }
 #talk, #ai { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px; }
-#empty { color: var(--muted); text-align: center; padding: 26px 20px; font-size: .93rem; } #empty:empty { display: none; }
+.thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px; }
+.empty { color: var(--muted); text-align: center; padding: 26px 20px; font-size: .93rem; } .empty:empty { display: none; }
 .clip-card { display: block; position: relative; margin: 14px 0 0 auto; padding: 0; width: fit-content; min-width: 92px; min-height: 40px; border-radius: 14px; overflow: hidden; background: #17181c; color: #fff; }
 .clip-card img { display: block; height: clamp(110px, 21vh, 180px); max-width: 100%; object-fit: cover; } .clip-card span { position: absolute; inset: auto 0 0; padding: 18px 10px 7px; font-size: .78rem; text-align: left; background: linear-gradient(#0000, #000b); }
 .bubble { margin: 7px 0 0 auto; width: fit-content; max-width: 82%; padding: 9px 14px; border-radius: 18px 18px 5px 18px; background: var(--accent); color: #fff; overflow-wrap: anywhere; white-space: pre-wrap; }
 .receipt { text-align: right; font-size: .73rem; margin-top: 3px; color: var(--muted); }
-#feedback { padding: 0 16px; font-size: .85rem; color: var(--muted); } #feedback:not(:empty) { padding-bottom: 8px; } #feedback button { color: var(--accent); }
-#compose { display: flex; align-items: flex-end; margin: 6px 12px calc(10px + var(--bottom)); border: 1px solid #c9ccd3; border-radius: 24px; padding: 4px 4px 4px 16px; } #compose:focus-within { border-color: var(--accent); }
-#message { flex: 1; min-width: 0; border: 0; outline: none; resize: none; background: none; padding: 9px 0; } #send { background: var(--accent); color: #fff; border-radius: 20px; }
-#ai { padding: 4px 16px calc(16px + var(--bottom)); overflow-y: auto; } #ai .clip-card { margin: 14px auto 0; } #ai-note { text-align: center; color: var(--muted); font-size: .93rem; margin: 14px 0 4px; }
-#suggestions button { width: 100%; min-height: 54px; margin-top: 10px; padding: 12px 18px; text-align: left; font-weight: 500; font-size: 1.04rem; border: 1px solid #b9d9d6; border-radius: 16px; background: #f0f8f7; color: #075a56; }
-#suggestions li { animation: rise .3s ease-out backwards; } #suggestions li:nth-child(2) { animation-delay: .08s; } #suggestions li:nth-child(3) { animation-delay: .16s; }
+.feedback { padding: 0 16px; font-size: .85rem; color: var(--muted); } .feedback:not(:empty) { padding-bottom: 8px; } .feedback button { color: var(--accent); }
+.compose { display: flex; align-items: flex-end; margin: 6px 12px calc(10px + var(--bottom)); border: 1px solid #c9ccd3; border-radius: 24px; padding: 4px 4px 4px 16px; } .compose:focus-within { border-color: var(--accent); }
+.compose textarea { flex: 1; min-width: 0; border: 0; outline: none; resize: none; background: none; padding: 9px 0; } .compose button { background: var(--accent); color: #fff; border-radius: 20px; }
+#suggestions { display: grid; justify-items: end; gap: 8px; margin-top: 14px; }
+#suggestions button { min-height: 44px; padding: 9px 14px; text-align: left; font-weight: 500; border: 1.5px dashed #7dbab5; border-radius: 18px 18px 5px 18px; background: #f0f8f7; color: #075a56; overflow-wrap: anywhere; }
+#suggestions li { max-width: 82%; animation: rise .3s ease-out backwards; } #suggestions li:nth-child(2) { animation-delay: .08s; } #suggestions li:nth-child(3) { animation-delay: .16s; }
+.bubble.reply { margin-left: 0; border-radius: 18px 18px 18px 5px; background: var(--soft); color: inherit; } .bubble.waiting { color: var(--muted); }
+#ai-quota { text-align: center; font-size: .78rem; color: var(--muted); }
 
 dialog { border: 0; border-radius: 18px; padding: 16px; width: min(420px, calc(100% - 28px)); } dialog::backdrop { background: #000b; } dialog header { display: flex; align-items: center; justify-content: space-between; } dialog h2 { font-size: 1.08rem; } dialog header button, #generate { color: var(--accent); }
 dialog video { width: 100%; max-height: 68vh; border-radius: 12px; background: #000; margin-top: 8px; }

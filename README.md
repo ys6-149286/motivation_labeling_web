@@ -1,8 +1,9 @@
 # Relay：手機版短影音分享實驗
 
-需要 Node.js 24 以上和 FFmpeg，沒有 npm 套件。
+需要 Node.js 24 以上和 FFmpeg。AI 聊天另外需要一個 npm 套件（`npm ci` 安裝；用 `start.command` 啟動會自動安裝）。
 
 ```sh
+npm ci
 node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/test.sqlite --lan
 ```
 
@@ -28,12 +29,35 @@ node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/test.sqlite --lan
 ## 操作
 
 1. 上滑隨機播放下一支，下滑回到上一支。全部看過一輪才會重複。
-2. 按「分享」，選伴侶、好友或家人，會直接進入和對方的聊天視窗。
-3. 在「聊天」分頁可以自己輸入。切到「AI」分頁會自動出現三句，點一句就送出並回到「聊天」。
-4. 右上角的訊息圖示可看三個人的歷史紀錄。
-5. 左上角的 ID 可更換用戶，也能輸入影片編號直接前往。
+2. 按「分享」，選好友1 或好友2，會直接進入和對方的聊天視窗。
+3. 「聊天」分頁會直接顯示三句建議，點一句就送出，也可以自己輸入。
+4. 「AI」分頁是一般的 AI 聊天，和影片、建議句無關。每個用戶一段對話，從哪個好友進去都一樣。
+5. 右上角的訊息圖示可看兩個好友的歷史紀錄。
+6. 左上角的 ID 可更換用戶，也能輸入影片編號直接前往。
 
 影片一開始是靜音，按「開聲音」後會一直保持。電腦上可用滾輪、上下鍵和空白鍵。
+
+## AI 聊天
+
+使用 Claude API，需要自己的 API 帳號。兩種設定方式擇一：
+
+- 安裝 Anthropic 的 `ant` 指令（`brew install anthropics/tap/ant`），執行 `ant auth login`，在瀏覽器登入。
+- 在這個資料夾建立 `.env`，內容是 `ANTHROPIC_API_KEY=你的金鑰`。`.env` 已列入 `.gitignore`，不要提交。
+
+沒有設定時網站其他功能照常，AI 分頁會顯示「AI 還沒設定好」。
+
+設定都在 `config.json`，存檔後下一則訊息就生效，不用重新啟動：
+
+| 欄位 | 意思 |
+|---|---|
+| `dailyLimit` | 每個用戶 ID 每天能問幾次，台灣時間午夜重算。AI 沒有成功回覆的不算 |
+| `model` | 使用的模型 |
+| `effort` | 思考程度，`low` 最快最省 |
+| `maxReplyTokens` | 單次回覆上限（含思考） |
+| `rememberedTurns` | 每次帶給 AI 的前幾輪對話，越多越貴 |
+| `systemPrompt` | 給 AI 的固定指示 |
+
+次數依用戶 ID 計算，換 ID 就會重新計算，所以請在 Claude Console 另外設定花費上限。要換成別家的 AI，只需要改 `ai.mjs`。
 
 ## 資料庫
 
@@ -52,6 +76,10 @@ SELECT recipient, rank, motivation, text FROM v_video_motivation_sentence WHERE 
 
 `messages` 每送出一次新增一列：`event_id`、`video_id`、`user_id`、`motivation`（訊息內容）、`sent_at`、`source`（suggested 或 typed）、`suggestion_rank`、`recipient`、`goal_id`、`sentence_id`。前七欄和原版相同，用舊版收集的資料庫可以直接接著用。
 
-`interactions` 記錄每次操作：`view`（看到哪支影片，依時間就是隨機出現的順序）、`share_open`、`recipient`（選了誰）、`ai_open`（打開 AI 分頁）、`share_close`、喜歡和收藏。可以看出有人打開分享卻沒有送出，或看了 AI 句子後仍自己打。舊版的資料庫會自動升級，原有資料保留。
+`interactions` 記錄每次操作：`view`（看到哪支影片，依時間就是隨機出現的順序）、`share_open`、`recipient`（選了誰）、`ai_chat_open`（打開 AI 聊天；舊資料的 `ai_open` 是打開舊版會顯示三句的 AI 分頁）、`share_close`、喜歡和收藏。可以看出有人打開分享卻沒有送出，或看了 AI 句子後仍自己打。舊版的資料庫會自動升級，原有資料保留。
+
+`recipient` 現在是 `friend1` 或 `friend2`，兩人都使用資料庫裡寫給好友的句子。舊資料的 `partner`、`family`、`friend` 保留不動；網頁上 `friend` 的舊訊息顯示在好友1，另外兩種不顯示。
+
+`ai_chats` 每問 AI 一次新增一列：`event_id`、`user_id`、`prompt`（問題）、`reply`（回覆）、`status`（pending、done、refused、failed）、`asked_at`、`replied_at`、`video_id` 和 `recipient`（從哪支影片、哪個好友進去的）、`model`、`input_tokens`、`output_tokens`。
 
 合併多台電腦的資料：`node merge.mjs data/combined.sqlite data/A.sqlite data/B.sqlite`

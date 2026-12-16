@@ -1,0 +1,10 @@
+{
+  "ai": {
+    "dailyLimit": 20,
+    "model": "claude-haiku-5-5",
+    "effort": "low",
+    "maxReplyTokens": 2000,
+    "rememberedTurns": 10,
+    "systemPrompt": "你是手機聊天視窗裡的 AI 助理。使用者沒有指定語言時，用台灣慣用的繁體中文回答。回答像聊天一樣簡短，通常三句以內；使用者要求詳細時再寫長。只輸出純文字，不要用 Markdown 符號。"
+  }
+}

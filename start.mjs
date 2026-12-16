@@ -59,7 +59,7 @@ const local = `http://127.0.0.1:${port}/?key=${key}`;
 console.log(`這台 Mac 開啟：\n  ${local}\n`);
 
 // Show each message the moment it reaches the database on this Mac.
-const names = { partner: "伴侶", family: "家人", friend: "好友" };
+const names = { friend1: "好友1", friend2: "好友2" };
 const database = new DatabaseSync(records, { readOnly: true });
 let seen = database.prepare("SELECT coalesce(max(rowid), 0) AS last, count(*) AS total FROM messages").get();
 const newer = database.prepare("SELECT rowid AS id, * FROM messages WHERE rowid > ? ORDER BY rowid");

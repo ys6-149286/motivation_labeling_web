@@ -1,11 +1,12 @@
 import { actionKinds, openRecords } from "./records.mjs";
+import { aiSettings, askAi } from "./ai.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { homedir, networkInterfaces } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { lstat, readdir, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -44,7 +45,10 @@ try {
   process.exit(1);
 }
 const dbPath = values.db ? resolve(values.db) : fileURLToPath(new URL("./data/messages.sqlite", import.meta.url));
-const { save, act, history } = openRecords(dbPath);
+const { save, act, history, ai } = openRecords(dbPath);
+ai.failUnanswered();
+const envFile = fileURLToPath(new URL("./.env", import.meta.url));
+if (existsSync(envFile)) process.loadEnvFile(envFile);      // the API key, if it is kept here
 const motivationPath = values["motivation-db"] ? resolve(values["motivation-db"]) : fileURLToPath(new URL("./data/motivation.sqlite", import.meta.url));
 let sentences;
 try {
@@ -85,14 +89,12 @@ function admit(request, response) {
   }
   return false;
 }
-const relations = ["partner", "family", "friend"];
+const friends = ["friend1", "friend2"];
+// A page opened before the change to two friends may still resend a message to one of these.
+const earlierRecipients = ["partner", "family", "friend"];
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const userPattern = /^[a-zA-Z0-9_-]{1,64}$/;
-const fallback = {
-  partner: ["看到這個就想到你", "你看這個，覺得怎麼樣", "沒什麼事，就想傳給你"],
-  family: ["滑到這個，傳給你們看看", "這個滿有意思的，你們覺得呢", "有空看一下這個"],
-  friend: ["滑到這個，丟給你", "你覺得這個怎麼樣", "這個你應該會想看"],
-};
+const fallback = ["滑到這個，丟給你", "你覺得這個怎麼樣", "這個你應該會想看"];
 
 async function readJson(request) {
   const chunks = [];
@@ -111,7 +113,7 @@ async function recordAction(request, response) {
   const row = await readJson(request).catch(() => null);
   if (!uuid.test(row?.event_id) || !/^\d{1,128}$/.test(row.video_id) || !userPattern.test(row.user_id) ||
       !actionKinds.includes(row.kind) ||
-      !(row.recipient == null || relations.includes(row.recipient))) return response.writeHead(400).end();
+      !(row.recipient == null || friends.includes(row.recipient))) return response.writeHead(400).end();
   try {
     response.writeHead(act({ ...row, created_at: new Date().toISOString() }) ? 201 : 200).end();
   } catch (error) {
@@ -120,10 +122,35 @@ async function recordAction(request, response) {
   }
 }
 
-function sendJson(response, body) {
-  response.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }).end(JSON.stringify(body));
+function sendJson(response, body, code = 200) {
+  response.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }).end(JSON.stringify(body));
 }
 console.log("Experiment database:", dbPath);
+
+const quota = userId => {
+  const { dailyLimit } = aiSettings();
+  return { limit: dailyLimit, remaining: Math.max(0, dailyLimit - ai.used(userId)) };
+};
+async function chatWithAi(request, response) {
+  if (request.headers["content-type"] !== "application/json" || !sameOrigin(request)) return response.writeHead(403).end();
+  const row = await readJson(request).catch(() => null);
+  const prompt = typeof row?.prompt === "string" ? row.prompt.trim() : "";
+  if (!uuid.test(row?.event_id) || !userPattern.test(row.user_id) || !prompt || prompt.length > 2000 ||
+      !(row.video_id == null || /^\d{1,128}$/.test(row.video_id)) || !(row.recipient == null || friends.includes(row.recipient))) return response.writeHead(400).end();
+  if (ai.find(row.event_id)) return response.writeHead(409).end();
+  const settings = aiSettings(), turns = ai.recent(row.user_id, settings.rememberedTurns);
+  if (!ai.ask({ ...row, prompt }, settings.dailyLimit)) return sendJson(response, { error: "limit", ...quota(row.user_id) }, 429);
+  let answer;
+  try {
+    answer = await askAi(turns, prompt, settings);
+  } catch (error) {
+    ai.finish(row.event_id, { status: "failed" });
+    console.error("AI reply failed:", error.message);
+    return sendJson(response, { error: error.notReady ? "not_ready" : "failed", ...quota(row.user_id) }, error.notReady ? 503 : 502);
+  }
+  ai.finish(row.event_id, answer);
+  sendJson(response, { reply: answer.reply, ...quota(row.user_id) });
+}
 
 async function recordMessage(request, response) {
   if (request.headers["content-type"] !== "application/json" ||
@@ -151,7 +178,7 @@ async function recordMessage(request, response) {
       typeof row.video_id !== "string" || !/^\d{1,128}$/.test(row.video_id) ||
       typeof row.user_id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(row.user_id) ||
       typeof row.motivation !== "string" || !row.motivation.trim() || row.motivation.length > 2000 ||
-      !relations.includes(row.recipient) ||
+      ![...friends, ...earlierRecipients].includes(row.recipient) ||
       ![row.goal_id, row.sentence_id].every(id => id === null || Number.isInteger(id))) {
     return response.writeHead(400).end();
   }
@@ -184,17 +211,21 @@ createServer(async (request, response) => {
     return recordMessage(request, response);
   }
   if (path === "/actions" && request.method === "POST") return recordAction(request, response);
+  if (path === "/ai/chat" && request.method === "POST") return chatWithAi(request, response);
   const { pathname, searchParams } = new URL(path, "http://localhost");
+  if (pathname === "/ai/history" && request.method === "GET") {
+    const user = searchParams.get("user_id") ?? "";
+    return userPattern.test(user) ? sendJson(response, { rows: ai.history(user), ...quota(user) }) : response.writeHead(400).end();
+  }
   if (pathname === "/history" && request.method === "GET") {
     const user = searchParams.get("user_id") ?? "";
     return userPattern.test(user) ? sendJson(response, history(user)) : response.writeHead(400).end();
   }
   if (pathname === "/suggestions" && request.method === "GET") {
-    const relation = searchParams.get("recipient");
-    if (!relations.includes(relation)) return response.writeHead(400).end();
-    const found = !sentences ? [] : sentences.all(searchParams.get("video_id") ?? "", relation);
+    if (!friends.includes(searchParams.get("recipient"))) return response.writeHead(400).end();
+    const found = !sentences ? [] : sentences.all(searchParams.get("video_id") ?? "", "friend");   // both friends get the sentences written for friends
     return sendJson(response, found.length === 3 ? found
-      : fallback[relation].map((text, index) => ({ rank: index + 1, text, goal_id: null, sentence_id: null })));
+      : fallback.map((text, index) => ({ rank: index + 1, text, goal_id: null, sentence_id: null })));
   }
   if (path === "/clips.json" && request.method === "GET") {
     try {

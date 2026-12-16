@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-export const actionKinds = ["view", "share_open", "share_close", "recipient", "ai_open", "like", "unlike", "save", "unsave"];
+export const actionKinds = ["view", "share_open", "share_close", "recipient", "ai_open", "ai_chat_open", "like", "unlike", "save", "unsave"];
 const interactionsTable = `CREATE TABLE IF NOT EXISTS interactions (
       event_id TEXT PRIMARY KEY NOT NULL,
       video_id TEXT NOT NULL,
@@ -11,6 +11,26 @@ const interactionsTable = `CREATE TABLE IF NOT EXISTS interactions (
       recipient TEXT,
       created_at TEXT NOT NULL
     );`;
+
+// One row for each question sent in the AI tab, with its answer.
+const aiChatsTable = `CREATE TABLE IF NOT EXISTS ai_chats (
+      event_id TEXT PRIMARY KEY NOT NULL,
+      user_id TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      reply TEXT,
+      status TEXT NOT NULL CHECK (status IN ('pending', 'done', 'refused', 'failed')),
+      asked_at TEXT NOT NULL,
+      replied_at TEXT,
+      video_id TEXT, recipient TEXT,
+      model TEXT, input_tokens INTEGER, output_tokens INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS ai_chats_user ON ai_chats(user_id, asked_at);`;
+
+// Days start at midnight in Taiwan.
+export function startOfToday(now = Date.now()) {
+  const date = new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  return new Date(`${date}T00:00:00+08:00`).toISOString();
+}
 
 export function openRecords(path) {
   mkdirSync(dirname(path), { recursive: true });
@@ -30,6 +50,7 @@ export function openRecords(path) {
              (source = 'suggested' AND suggestion_rank IS NOT NULL AND suggestion_rank BETWEEN 1 AND 3))
     );
     ${interactionsTable}
+    ${aiChatsTable}
   `);
   // Databases collected with the earlier version gain the new columns and keep every row.
   const existing = new Set(db.prepare("PRAGMA table_info(messages)").all().map(column => column.name));
@@ -37,7 +58,8 @@ export function openRecords(path) {
     if (!existing.has(name)) db.exec(`ALTER TABLE messages ADD COLUMN ${name} ${type}`);
   }
   // The list of allowed actions has grown. Copy an older table into one that accepts the new ones.
-  if (!db.prepare("SELECT sql FROM sqlite_master WHERE name = 'interactions'").get().sql.includes("'ai_open'")) {
+  const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'interactions'").get();
+  if (!actionKinds.every(kind => sql.includes(`'${kind}'`))) {
     db.exec(`BEGIN IMMEDIATE;
       ALTER TABLE interactions RENAME TO interactions_old;
       ${interactionsTable}
@@ -66,5 +88,33 @@ export function openRecords(path) {
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING`);
   const act = row => insertAction.run(row.event_id, row.video_id, row.user_id, row.kind, row.recipient ?? null, row.created_at).changes > 0;
   const list = db.prepare("SELECT * FROM messages WHERE user_id = ? ORDER BY sent_at, rowid");
-  return { db, save, act, history: userId => list.all(userId) };
+
+  // A question counts towards the daily limit unless it failed. Counting and saving happen in one step, so two
+  // questions sent at once cannot both take the last place.
+  const countAi = db.prepare("SELECT count(*) AS used FROM ai_chats WHERE user_id = ? AND asked_at >= ? AND status <> 'failed'");
+  const addQuestion = db.prepare(`INSERT INTO ai_chats (event_id, user_id, prompt, status, asked_at, video_id, recipient)
+    VALUES (?, ?, ?, 'pending', ?, ?, ?)`);
+  const finishQuestion = db.prepare(`UPDATE ai_chats SET status = ?, reply = ?, replied_at = ?, model = ?, input_tokens = ?, output_tokens = ?
+    WHERE event_id = ?`);
+  const listAi = db.prepare("SELECT event_id, prompt, reply, status, asked_at FROM ai_chats WHERE user_id = ? AND status IN ('done', 'refused') ORDER BY asked_at, rowid");
+  const recentAi = db.prepare("SELECT prompt, reply FROM ai_chats WHERE user_id = ? AND status = 'done' ORDER BY asked_at DESC, rowid DESC LIMIT ?");
+  const aiColumns = ["event_id", "user_id", "prompt", "reply", "status", "asked_at", "replied_at", "video_id", "recipient", "model", "input_tokens", "output_tokens"];
+  const copyAi = db.prepare(`INSERT INTO ai_chats (${aiColumns.join(", ")}) VALUES (${aiColumns.map(() => "?").join(", ")}) ON CONFLICT(event_id) DO NOTHING`);
+  const ai = {
+    find: eventId => db.prepare("SELECT * FROM ai_chats WHERE event_id = ?").get(eventId),
+    used: userId => countAi.get(userId, startOfToday()).used,
+    ask(row, limit) {
+      if (ai.used(row.user_id) >= limit) return false;
+      addQuestion.run(row.event_id, row.user_id, row.prompt, new Date().toISOString(), row.video_id ?? null, row.recipient ?? null);
+      return true;
+    },
+    finish: (eventId, { status, reply = null, model = null, input_tokens = null, output_tokens = null }) =>
+      finishQuestion.run(status, reply, new Date().toISOString(), model, input_tokens, output_tokens, eventId),
+    history: userId => listAi.all(userId),
+    recent: (userId, turns) => recentAi.all(userId, turns).reverse(),
+    copy: row => copyAi.run(...aiColumns.map(column => row[column] ?? null)),
+    // Questions still waiting when the server stopped will never get an answer.
+    failUnanswered: () => db.exec("UPDATE ai_chats SET status = 'failed' WHERE status = 'pending'"),
+  };
+  return { db, save, act, history: userId => list.all(userId), ai };
 }

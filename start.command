@@ -5,4 +5,8 @@ if ! node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.e
   echo "用 nvm 安裝：nvm install 24 && nvm alias default 24，然後再執行一次。"
   exit 1
 fi
+if [ ! -d node_modules/@anthropic-ai/sdk ]; then
+  echo "第一次執行，安裝 AI 聊天需要的套件…"
+  npm ci --no-fund --no-audit || echo "套件沒有裝好：網站仍可使用，但 AI 聊天不會回覆。"
+fi
 exec caffeinate -i node --disable-warning=ExperimentalWarning start.mjs
