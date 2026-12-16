@@ -21,7 +21,6 @@ let screen = "feed";
 let shared = null;             // the video being shared; null when a chat is opened from the message list
 let sharedWithAi = null;       // the shared video once the AI has it; what follows is ordinary chat about it
 let relation = "friend1";
-let tab = "talk";
 let messages = [];
 let pending = JSON.parse(sessionStorage.getItem("pendingMessage") || "null");
 let userId = pending?.user_id ?? localStorage.getItem("participant") ?? newId();
@@ -218,7 +217,6 @@ function renderInbox() {
 function showChat(key, replace = false) {
   if (relation !== key) draft.value = "";
   relation = key;
-  tab = key === "ai" ? "ai" : "talk";
   if (!pending) feedback.textContent = "";
   open("chat", replace);
   loadSuggestions();
@@ -248,11 +246,8 @@ function renderChat() {
   const [name, initial] = people[relation], rows = talkWith(relation);
   $("#chat-title").textContent = name;
   $("#chat-avatar").textContent = initial;
-  $("#tabs").hidden = relation === "ai";      // the AI as a contact has only its own chat
-  for (const key of ["talk", "ai"]) {
-    $("#" + key).hidden = tab !== key;
-    $("#tab-" + key).setAttribute("aria-selected", String(tab === key));
-  }
+  $("#talk").hidden = relation === "ai";
+  $("#ai").hidden = relation !== "ai";
   $("#history").replaceChildren(...rows.flatMap((row, index) => {
     const bubble = document.createElement("p"), receipt = document.createElement("p");
     bubble.className = "bubble";
@@ -272,14 +267,6 @@ function syncComposer() {
   $("#send").disabled = Boolean(pending) || !draft.value.trim();
   for (const button of suggestions.querySelectorAll("button")) button.disabled = Boolean(pending);
 }
-function selectTab(next) {
-  if (tab === next) return;
-  tab = next;
-  renderChat();
-  if (next === "ai") openAi();
-}
-$("#tab-talk").onclick = () => selectTab("talk");
-$("#tab-ai").onclick = () => selectTab("ai");
 
 async function loadSuggestions() {
   const mine = ++ticket, id = shared, toAi = relation === "ai", list = toAi ? aiSuggestions : suggestions;
@@ -308,7 +295,7 @@ async function loadSuggestions() {
   }
 }
 
-/* ---------- AI chat: one conversation per participant, the same from either friend ---------- */
+/* ---------- AI chat: one conversation per participant, who reaches it as a contact next to the friends ---------- */
 function bubble(text, kind = "") {
   const element = document.createElement("p");
   element.className = `bubble ${kind}`.trim();
@@ -339,7 +326,6 @@ async function loadAi() {
   if (!mine.asking) Object.assign(mine, found);   // otherwise the answer on its way brings the new count
 }
 async function openAi() {
-  if (shared && relation !== "ai") act("ai_chat_open", shared, relation);
   const mine = ai;
   renderAi();
   if (mine.asking) return;
@@ -353,8 +339,8 @@ async function openAi() {
 async function askAi(text, row = null) {
   const prompt = text.trim(), mine = ai, sharing = unsentToAi();
   if (!prompt || mine.asking || mine.remaining === 0) return;
-  // To the AI as a contact a video goes along once; from a friend's AI tab the video is only noted in the records.
-  const question = { prompt, video_id: relation === "ai" ? sharing : shared, recipient: relation,
+  // A shared video goes along once; what follows is chat about it.
+  const question = { prompt, video_id: sharing, recipient: "ai",
     ...(sharing && { source: row ? "suggested" : "typed", suggestion_rank: row?.rank ?? null, goal_id: row?.goal_id ?? null, sentence_id: row?.sentence_id ?? null }) };
   mine.asking = question;
   if (!row) aiDraft.value = "";

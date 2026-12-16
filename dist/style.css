@@ -51,7 +51,6 @@ i { font-style: normal; display: grid; place-items: center; flex: none; width: 4
 .screen > header { display: flex; align-items: center; gap: 10px; padding: calc(8px + var(--top)) 12px 8px 4px; } .screen > header h2 { font-size: 1.12rem; } .screen > header i { width: 36px; height: 36px; font-size: .95rem; }
 .back { padding: 9px; }
 #conversations button { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 18px; border-radius: 0; text-align: left; } #conversations span { min-width: 0; } #conversations b { display: block; } #conversations small { display: block; color: var(--muted); font-weight: 400; font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); } .tabs button { border-radius: 0; color: var(--muted); border-bottom: 3px solid transparent; } .tabs [aria-selected=true] { color: var(--accent); border-color: currentColor; }
 #talk, #ai { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px; }
 .empty { color: var(--muted); text-align: center; padding: 26px 20px; font-size: .93rem; } .empty:empty { display: none; }

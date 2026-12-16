@@ -49,8 +49,8 @@ TUNNEL_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 1. 上滑隨機播放下一支，下滑回到上一支。全部看過一輪才會重複。
 2. 按「分享」，選好友1、好友2 或 AI，會直接進入和對方的聊天視窗。分享給 AI 時，它會像朋友一樣回覆。
-3. 「聊天」分頁會直接顯示三句建議，點一句就送出，三句隨即消失；也可以自己輸入。沒有分享影片時，從右上角的訊息進去一樣能聊天。
-4. 好友聊天裡的「AI」分頁是一般的 AI 聊天。每個用戶只有一段 AI 對話，從好友的分頁或從訊息裡的 AI 進去都一樣。
+3. 聊天視窗會直接顯示三句建議，點一句就送出，三句隨即消失；也可以自己輸入。沒有分享影片時，從右上角的訊息進去一樣能聊天。
+4. 不分享影片也能和 AI 聊天：從右上角的訊息選 AI。每個用戶只有一段 AI 對話。
 5. 右上角的訊息圖示可看兩個好友和 AI 的歷史紀錄。
 6. 左上角的 ID 可更換用戶，也能輸入影片編號直接前往。
 
@@ -65,7 +65,7 @@ TUNNEL_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 要改用 Gemini，在 [Google AI Studio](https://aistudio.google.com/) 建立金鑰，把 `GEMINI_API_KEY=你的金鑰` 加進 `.env` 後重新啟動，再把 `config.json` 的 `provider` 改成 `gemini`。專案沒有開啟計費時使用免費額度，用完會顯示「AI 現在太忙或額度用完了」，不會收費。**免費額度的內容會被 Google 用來改善產品，也可能由人工檢視，Google 要求不要送出個人或敏感資料，所以不適合正式收集受試者資料。**
 
-沒有設定時網站其他功能照常，AI 分頁會顯示「AI 還沒設定好」。
+沒有設定時網站其他功能照常，AI 聊天會顯示「AI 還沒設定好」。
 
 設定都在 `config.json`，存檔後下一則訊息就生效，不用重新啟動：
 
@@ -102,10 +102,10 @@ SELECT recipient, rank, motivation, text FROM v_video_motivation_sentence WHERE 
 
 `messages` 每送出一次新增一列：`event_id`、`video_id`（沒有分享影片的訊息是空的）、`user_id`、`motivation`（訊息內容）、`sent_at`、`source`（suggested 或 typed）、`suggestion_rank`、`recipient`、`goal_id`、`sentence_id`。前七欄和原版相同，用舊版收集的資料庫可以直接接著用。
 
-`interactions` 記錄每次操作：`view`（看到哪支影片，依時間就是隨機出現的順序）、`share_open`、`recipient`（選了誰）、`ai_chat_open`（打開 AI 聊天；舊資料的 `ai_open` 是打開舊版會顯示三句的 AI 分頁）、`share_close`、喜歡和收藏。可以看出有人打開分享卻沒有送出，或看了 AI 句子後仍自己打。舊版的資料庫會自動升級，原有資料保留。
+`interactions` 記錄每次操作：`view`（看到哪支影片，依時間就是隨機出現的順序）、`share_open`、`recipient`（選了誰）、`ai_chat_open`（舊資料：從好友聊天打開 AI 分頁；更早的 `ai_open` 是打開舊版會顯示三句的 AI 分頁）、`share_close`、喜歡和收藏。可以看出有人打開分享卻沒有送出，或看了 AI 句子後仍自己打。舊版的資料庫會自動升級，原有資料保留。
 
 `recipient` 現在是 `friend1` 或 `friend2`，兩人都使用資料庫裡寫給好友的句子。舊資料的 `partner`、`family`、`friend` 保留不動；網頁上 `friend` 的舊訊息顯示在好友1，另外兩種不顯示。
 
-`ai_chats` 每問 AI 一次新增一列：`event_id`、`user_id`、`prompt`（問題）、`reply`（回覆）、`status`（pending、done、refused、failed）、`asked_at`、`replied_at`、`video_id` 和 `recipient`（`ai` 加上影片編號是把影片分享給 AI；好友加上影片編號只表示從哪裡進到 AI 分頁）、`source`、`suggestion_rank`、`goal_id`、`sentence_id`（分享給 AI 時選了哪一句，和 `messages` 相同）、`model`、`input_tokens`、`output_tokens`。
+`ai_chats` 每問 AI 一次新增一列：`event_id`、`user_id`、`prompt`（問題）、`reply`（回覆）、`status`（pending、done、refused、failed）、`asked_at`、`replied_at`、`video_id` 和 `recipient`（`ai` 加上影片編號是把影片分享給 AI；舊資料的好友加影片編號只表示從哪裡進到 AI 分頁）、`source`、`suggestion_rank`、`goal_id`、`sentence_id`（分享給 AI 時選了哪一句，和 `messages` 相同）、`model`、`input_tokens`、`output_tokens`。
 
 合併多台電腦的資料：`node merge.mjs data/combined.sqlite data/A.sqlite data/B.sqlite`
