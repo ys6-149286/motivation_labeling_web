@@ -6,7 +6,7 @@ import { execFile } from "node:child_process";
 import { homedir, networkInterfaces } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { lstat, readdir, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -20,11 +20,12 @@ const { values, positionals } = parseArgs({
     lan: { type: "boolean" },
     tunnel: { type: "boolean" },
     country: { type: "string" },
+    "key-file": { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
 
-const usage = "Usage: node serve.mjs [port] [--video-dir /path/to/videos] [--db /path/to/messages.sqlite] [--motivation-db /path/to/motivation.sqlite] [--lan | --tunnel [--country TW]]";
+const usage = "Usage: node serve.mjs [port] [--video-dir /path/to/videos] [--db /path/to/messages.sqlite] [--motivation-db /path/to/motivation.sqlite] [--lan | --tunnel [--country TW] [--key-file /path/to/key.txt]]";
 if (values.help) {
   console.log(usage);
   process.exit(0);
@@ -59,7 +60,18 @@ try {
 }
 if (sentences) console.log("Motivation database:", motivationPath);
 // With --tunnel every request needs the key: the link carries it once, then a cookie does.
-const key = values.tunnel ? randomBytes(16).toString("hex") : null;
+// A key file keeps the same key, and so the same link, across restarts. Delete the file to retire the old link.
+function tunnelKey(file) {
+  if (file && existsSync(file)) {
+    const saved = readFileSync(file, "utf8").trim();
+    if (!/^[0-9a-f]{32}$/.test(saved)) throw new Error(`${file} does not hold a valid key. Delete it to get a new one.`);
+    return saved;
+  }
+  const fresh = randomBytes(16).toString("hex");
+  if (file) writeFileSync(file, fresh + "\n", { mode: 0o600 });
+  return fresh;
+}
+const key = values.tunnel ? tunnelKey(values["key-file"]) : null;
 const digest = text => createHash("sha256").update(text).digest();
 const isKey = text => timingSafeEqual(digest(text ?? ""), digest(key));
 const sameOrigin = ({ headers }) => headers.origin === `http://${headers.host}` ||

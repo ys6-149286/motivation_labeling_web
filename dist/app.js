@@ -306,7 +306,7 @@ function bubble(text, kind = "") {
   return element;
 }
 function renderAi() {
-  $("#ai-history").replaceChildren(...ai.rows.flatMap(row => [bubble(row.prompt), bubble(row.reply, "reply")]),
+  $("#ai-history").replaceChildren(...ai.rows.flatMap(row => [bubble(row.prompt), bubble(row.reply.replace(/\*\*(.+?)\*\*/g, "$1"), "reply")]),
     ...(ai.asking ? [bubble(ai.asking), bubble("思考中…", "reply waiting")] : []));
   $("#ai-empty").textContent = ai.rows.length || ai.asking ? "" : "想問什麼都可以。這裡的對話不會傳給好友。";
   $("#ai-quota").textContent = ai.remaining === null ? "" : ai.remaining ? `今天還能問 ${ai.remaining} 次` : ai.site_full ? "今天大家的 AI 次數已經用完，明天再來。" : `今天的 ${ai.limit} 次已經用完，明天再來。`;

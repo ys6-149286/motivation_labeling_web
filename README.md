@@ -21,10 +21,29 @@ node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/test.sqlite --lan
 
 - 預設用連接埠 8771，被占用就自動往下找（8772、8773…）。
 - 影片讀取 `~/Downloads/SFV`，紀錄寫入 `data/records.sqlite`，重新啟動後會接著寫。收到的訊息會即時顯示在終端機。
-- 每次啟動都會換新的網址和 key，對外網址也存在 `link.txt`（停止時刪除，不會提交到 repo）。
+- 預設每次啟動都會換新的網址和 key；要固定不變，見下方「固定網址」。對外網址也存在 `link.txt`（停止時刪除，不會提交到 repo）。
 - 拿到完整網址的人都能看到影片和聊天紀錄，只傳給要測試的人。同一支手機 24 小時內不用再輸入 key。
 - 對外網址只限台灣的 IP 連入（依 Cloudflare 判斷的國家，對應 `serve.mjs` 的 `--country TW`）。使用國外 VPN、iCloud 私密轉送或國外門號漫遊的人可能會被擋下。
 - 使用時 Mac 要開著、連著網路，不要闔上螢幕。
+
+#### 固定網址
+
+需要一個放在 Cloudflare 的網域。只要設定一次：
+
+```sh
+cloudflared tunnel login
+cloudflared tunnel create relay
+cloudflared tunnel route dns relay relay.你的網域
+```
+
+再把這兩行加進 `.env`（`TUNNEL_ID` 是 `create` 顯示的 ID）：
+
+```text
+PUBLIC_HOST=relay.你的網域
+TUNNEL_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+```
+
+之後每次啟動，網址和 key 都不變。key 存在 `data/link-key.txt`；連結外流時刪掉這個檔案再重新啟動，舊連結就失效。同一條 tunnel 一次只在一台電腦上執行。
 
 ## 操作
 
@@ -52,7 +71,7 @@ node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/test.sqlite --lan
 |---|---|
 | `dailyLimit` | 每個用戶 ID 每天能問幾次，台灣時間午夜重算。AI 沒有成功回覆的不算 |
 | `dailyLimitAllUsers` | 所有用戶合計每天能問幾次，用來限制花費 |
-| `model` | 使用的模型 |
+| `model` | 使用的模型。程式只接受 Claude Haiku（`claude-haiku-` 開頭），填別的會被拒絕並沿用原本的設定 |
 | `effort` | 思考程度，`low` 最快最省 |
 | `maxReplyTokens` | 單次回覆上限（含思考） |
 | `rememberedTurns` | 每次帶給 AI 的前幾輪對話，越多越貴 |

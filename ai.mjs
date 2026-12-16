@@ -14,6 +14,8 @@ function parseSettings() {
   for (const name of ["model", "effort", "systemPrompt"]) {
     if (typeof ai[name] !== "string" || !ai[name]) throw new Error(`config.json: ai.${name} must be text`);
   }
+  // The API credit is for Haiku only. Any other model is refused here, whatever config.json says.
+  if (!ai.model.startsWith("claude-haiku-")) throw new Error(`config.json: ai.model must be a Claude Haiku model, not ${ai.model}`);
   return ai;
 }
 

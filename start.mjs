@@ -1,6 +1,7 @@
 // Starts the experiment server on this Mac, opens a temporary public address for it, and prints every message as it is saved.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { createServer } from "node:net";
 import { createInterface } from "node:readline";
 import { createInterface as ask } from "node:readline/promises";
@@ -13,6 +14,11 @@ const here = import.meta.dirname, firstPort = Number(process.env.PORT ?? 8771);
 const videos = process.env.SFV_DIRECTORY ?? join(homedir(), "Downloads", "SFV");
 const records = join(here, "data", "records.sqlite"), linkFile = join(here, "link.txt");
 const has = name => !spawnSync("which", [name]).status;
+const envFile = join(here, ".env");
+// With both set, the public link is always https://PUBLIC_HOST with a key that stays the same. Otherwise it is temporary.
+// Only these two are read here, so the API key is not passed on to cloudflared.
+const { PUBLIC_HOST: publicHost, TUNNEL_ID: tunnelId } = existsSync(envFile) ? parseEnv(readFileSync(envFile, "utf8")) : {};
+const fixed = Boolean(publicHost && tunnelId);
 const children = [];
 let stopping = false, linked = false;
 function stop(code = 0, note = "") {
@@ -45,7 +51,7 @@ while (port <= 65535 && !await isFree(port)) port++;
 if (port > 65535) stop(1, `從 ${firstPort} 往下都找不到可用的連接埠。`);
 if (port !== firstPort) console.log(`連接埠 ${firstPort} 已被使用，改用 ${port}。\n`);
 
-const server = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(here, "serve.mjs"), String(port), "--video-dir", videos, "--db", records, "--tunnel", "--country", "TW"],
+const server = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(here, "serve.mjs"), String(port), "--video-dir", videos, "--db", records, "--tunnel", "--country", "TW", ...(fixed ? ["--key-file", join(here, "data", "link-key.txt")] : [])],
   { stdio: ["ignore", "pipe", "pipe"] });
 children.push(server);
 let complaint = "";
@@ -72,13 +78,14 @@ setInterval(() => {
 
 if (has("cloudflared")) {
   console.log("正在取得給別人用的網址…");
-  const tunnel = spawn("cloudflared", ["tunnel", "--no-autoupdate", "--url", `http://127.0.0.1:${port}`], { stdio: ["ignore", "ignore", "pipe"] });
+  const tunnel = spawn("cloudflared", ["tunnel", "--no-autoupdate", "--url", `http://127.0.0.1:${port}`, ...(fixed ? ["run", tunnelId] : [])], { stdio: ["ignore", "ignore", "pipe"] });
   children.push(tunnel);
   let log = "";
   const address = await new Promise(found => {
     createInterface({ input: tunnel.stderr }).on("line", line => {
       log = (log + line + "\n").slice(-3000);
-      const match = /https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/.exec(line);
+      if (fixed && /Registered tunnel connection/.test(line)) found(`https://${publicHost}`);
+      const match = !fixed && /https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/.exec(line);
       if (match) found(match[0]);
     });
     tunnel.on("exit", () => found(null));
@@ -86,7 +93,7 @@ if (has("cloudflared")) {
   });
   if (address) {
     const link = `${address}/?key=${key}`;
-    tunnel.on("exit", () => { if (!stopping) console.error("\n對外網址中斷了。請按 Ctrl+C，再重新啟動，並把新網址發給大家。"); });
+    tunnel.on("exit", () => { if (!stopping) console.error("\n對外網址中斷了。請按 Ctrl+C，再重新啟動" + (fixed ? "，網址不會變。" : "，並把新網址發給大家。")); });
     let open = false;
     for (let tries = 0; tries < 12 && !open; tries++) {
       await sleep(5000);
