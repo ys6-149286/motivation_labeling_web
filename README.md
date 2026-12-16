@@ -22,6 +22,7 @@ node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/test.sqlite --lan
 - 影片讀取 `~/Downloads/SFV`，紀錄寫入 `data/records.sqlite`，重新啟動後會接著寫。收到的訊息會即時顯示在終端機。
 - 每次啟動都會換新的網址和 key，對外網址也存在 `link.txt`（停止時刪除，不會提交到 repo）。
 - 拿到完整網址的人都能看到影片和聊天紀錄，只傳給要測試的人。同一支手機 24 小時內不用再輸入 key。
+- 對外網址只限台灣的 IP 連入（依 Cloudflare 判斷的國家，對應 `serve.mjs` 的 `--country TW`）。使用國外 VPN、iCloud 私密轉送或國外門號漫遊的人可能會被擋下。
 - 使用時 Mac 要開著、連著網路，不要闔上螢幕。
 
 ## 操作

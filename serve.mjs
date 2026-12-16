@@ -18,18 +18,20 @@ const { values, positionals } = parseArgs({
     "motivation-db": { type: "string" },
     lan: { type: "boolean" },
     tunnel: { type: "boolean" },
+    country: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
 
-const usage = "Usage: node serve.mjs [port] [--video-dir /path/to/videos] [--db /path/to/messages.sqlite] [--motivation-db /path/to/motivation.sqlite] [--lan | --tunnel]";
+const usage = "Usage: node serve.mjs [port] [--video-dir /path/to/videos] [--db /path/to/messages.sqlite] [--motivation-db /path/to/motivation.sqlite] [--lan | --tunnel [--country TW]]";
 if (values.help) {
   console.log(usage);
   process.exit(0);
 }
 
 const port = Number(positionals[0] ?? 8765);
-if (positionals.length > 1 || (values.lan && values.tunnel) || !Number.isInteger(port) || port < 0 || port > 65535) {
+if (positionals.length > 1 || (values.lan && values.tunnel) ||
+    (values.country !== undefined && (!values.tunnel || !/^[A-Z]{2}$/.test(values.country))) || !Number.isInteger(port) || port < 0 || port > 65535) {
   console.error(usage);
   process.exit(1);
 }
@@ -59,8 +61,20 @@ const isKey = text => timingSafeEqual(digest(text ?? ""), digest(key));
 const sameOrigin = ({ headers }) => headers.origin === `http://${headers.host}` ||
   (values.tunnel && headers.origin === `https://${headers.host}`);
 
+// With --country, visitors through Cloudflare must come from that country. Cloudflare sets
+// cf-ipcountry itself; a request without it is refused unless it was made on this computer.
+function fromAllowedCountry({ headers }) {
+  if (!values.country) return true;
+  const onThisComputer = /^(?:127\.0\.0\.1|localhost):\d+$/.test(headers.host ?? "") && !headers["cf-ray"] && !headers["cf-connecting-ip"];
+  return onThisComputer || headers["cf-ipcountry"] === values.country;
+}
+
 function admit(request, response) {
   if (!key) return true;
+  if (!fromAllowedCountry(request)) {
+    response.writeHead(403, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }).end("目前的網路位置無法使用。如果正在使用 VPN 或 iCloud 私密轉送，請關閉後再試。");
+    return false;
+  }
   if (isKey(/(?:^|;\s*)relay_key=([^;]*)/.exec(request.headers.cookie ?? "")?.[1])) return true;
   const given = /^\/\?key=([^&]*)/.exec(request.url)?.[1];
   if (request.method === "GET" && given && isKey(given)) {

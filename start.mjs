@@ -45,7 +45,7 @@ while (port <= 65535 && !await isFree(port)) port++;
 if (port > 65535) stop(1, `從 ${firstPort} 往下都找不到可用的連接埠。`);
 if (port !== firstPort) console.log(`連接埠 ${firstPort} 已被使用，改用 ${port}。\n`);
 
-const server = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(here, "serve.mjs"), String(port), "--video-dir", videos, "--db", records, "--tunnel"],
+const server = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(here, "serve.mjs"), String(port), "--video-dir", videos, "--db", records, "--tunnel", "--country", "TW"],
   { stdio: ["ignore", "pipe", "pipe"] });
 children.push(server);
 let complaint = "";
