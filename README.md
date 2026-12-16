@@ -14,6 +14,19 @@ node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/test.sqlite --lan
 
 `--lan` 會讓同一個網路的人都能開啟網頁、影片，並用 ID 查到聊天紀錄，請只在信任的網路使用。不加 `--lan` 就只有這台電腦能開。
 
+### 不在同一個 Wi-Fi
+
+先安裝一次 `brew install cloudflared`，再開兩個終端機：
+
+```sh
+node serve.mjs 8771 --video-dir ~/Downloads/SFV --db data/phone.sqlite --tunnel
+cloudflared tunnel --url http://127.0.0.1:8771
+```
+
+手機開啟第二個終端機顯示的 `https://….trycloudflare.com`，後面接上第一個終端機顯示的 `/?key=…`。之後 24 小時內同一支手機不用再輸入 key。
+
+每次啟動都會換新的 key，電腦要保持開機。拿到完整網址的人都能看到影片和聊天紀錄，只傳給要測試的人。測完在兩個終端機按 Ctrl+C，網址就失效。
+
 ## 操作
 
 1. 上滑隨機播放下一支，下滑回到上一支。全部看過一輪才會重複。

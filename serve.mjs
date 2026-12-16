@@ -8,6 +8,7 @@ import { parseArgs, promisify } from "node:util";
 import { createReadStream } from "node:fs";
 import { lstat, readdir, stat } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -16,18 +17,19 @@ const { values, positionals } = parseArgs({
     "video-dir": { type: "string" },
     "motivation-db": { type: "string" },
     lan: { type: "boolean" },
+    tunnel: { type: "boolean" },
     help: { type: "boolean", short: "h" },
   },
 });
 
-const usage = "Usage: node serve.mjs [port] [--video-dir /path/to/videos] [--db /path/to/messages.sqlite] [--motivation-db /path/to/motivation.sqlite] [--lan]";
+const usage = "Usage: node serve.mjs [port] [--video-dir /path/to/videos] [--db /path/to/messages.sqlite] [--motivation-db /path/to/motivation.sqlite] [--lan | --tunnel]";
 if (values.help) {
   console.log(usage);
   process.exit(0);
 }
 
 const port = Number(positionals[0] ?? 8765);
-if (positionals.length > 1 || !Number.isInteger(port) || port < 0 || port > 65535) {
+if (positionals.length > 1 || (values.lan && values.tunnel) || !Number.isInteger(port) || port < 0 || port > 65535) {
   console.error(usage);
   process.exit(1);
 }
@@ -50,6 +52,25 @@ try {
   console.warn(`No motivation database at ${motivationPath} (${error.message}). Every video gets the same general sentences.`);
 }
 if (sentences) console.log("Motivation database:", motivationPath);
+// With --tunnel every request needs the key: the link carries it once, then a cookie does.
+const key = values.tunnel ? randomBytes(16).toString("hex") : null;
+const digest = text => createHash("sha256").update(text).digest();
+const isKey = text => timingSafeEqual(digest(text ?? ""), digest(key));
+const sameOrigin = ({ headers }) => headers.origin === `http://${headers.host}` ||
+  (values.tunnel && headers.origin === `https://${headers.host}`);
+
+function admit(request, response) {
+  if (!key) return true;
+  if (isKey(/(?:^|;\s*)relay_key=([^;]*)/.exec(request.headers.cookie ?? "")?.[1])) return true;
+  const given = /^\/\?key=([^&]*)/.exec(request.url)?.[1];
+  if (request.method === "GET" && given && isKey(given)) {
+    const secure = request.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+    response.writeHead(303, { Location: "/", "Set-Cookie": `relay_key=${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${secure}`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }).end();
+  } else {
+    response.writeHead(403, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }).end("請用含有 key 的完整網址開啟。");
+  }
+  return false;
+}
 const relations = ["partner", "family", "friend"];
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const userPattern = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -72,7 +93,7 @@ async function readJson(request) {
 
 async function recordAction(request, response) {
   if (request.headers["content-type"] !== "application/json" ||
-      request.headers.origin !== `http://${request.headers.host}`) return response.writeHead(403).end();
+      !sameOrigin(request)) return response.writeHead(403).end();
   const row = await readJson(request).catch(() => null);
   if (!uuid.test(row?.event_id) || !/^\d{1,128}$/.test(row.video_id) || !userPattern.test(row.user_id) ||
       !actionKinds.includes(row.kind) ||
@@ -92,7 +113,7 @@ console.log("Experiment database:", dbPath);
 
 async function recordMessage(request, response) {
   if (request.headers["content-type"] !== "application/json" ||
-      request.headers.origin !== `http://${request.headers.host}`) {
+      !sameOrigin(request)) {
     return response.writeHead(403).end();
   }
   let row;
@@ -143,7 +164,8 @@ const contentTypes = {
 };
 
 createServer(async (request, response) => {
-  const path = request.url === "/" ? "/index.html" : request.url;
+  if (!admit(request, response)) return;
+  const path = request.url === "/" || request.url.startsWith("/?key=") ? "/index.html" : request.url;
   if (path === "/messages" && request.method === "POST") {
     return recordMessage(request, response);
   }
@@ -217,6 +239,7 @@ createServer(async (request, response) => {
     "Accept-Ranges": "bytes",
     "Content-Type": contentTypes[source ? "mp4" : match[1]],
     "Content-Length": info.size,
+    ...(key && { "Cache-Control": "private, max-age=3600" }),
   };
   let start = 0;
   let end = info.size - 1;
@@ -249,7 +272,13 @@ createServer(async (request, response) => {
   stream.pipe(response);
 }).listen(port, values.lan ? "0.0.0.0" : "127.0.0.1", function () {
   const { port: open } = this.address();
-  console.log(`http://127.0.0.1:${open}/`);
+  if (!key) console.log(`http://127.0.0.1:${open}/`);
+  if (key) {
+    console.log(`Open on this computer: http://127.0.0.1:${open}/?key=${key}`);
+    console.log(`In a second terminal run: cloudflared tunnel --url http://127.0.0.1:${open}`);
+    console.log(`On the phone open the https address it prints, followed by: /?key=${key}`);
+    console.log("Anyone with that full link can see the videos and chat histories. Press Ctrl+C in both terminals to stop.");
+  }
   if (!values.lan) return;
   for (const { address, family, internal } of Object.values(networkInterfaces()).flat()) {
     if (family === "IPv4" && !internal) console.log(`Phone on the same Wi-Fi: http://${address}:${open}/`);
